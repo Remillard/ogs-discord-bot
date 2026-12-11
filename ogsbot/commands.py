@@ -1,0 +1,310 @@
+"""The /ogs slash commands."""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import TYPE_CHECKING, Any, Optional
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from .db import Account, Challenge
+from .ogs import OGSError, parse_challenge_response
+from .settings import (
+    BOARD_SIZES,
+    COLORS,
+    RULE_LABELS,
+    TIME_CONTROLS,
+    GamePrefs,
+    build_challenge,
+    describe_prefs,
+    describe_time_control,
+)
+
+if TYPE_CHECKING:
+    from .bot import OGSBot
+
+log = logging.getLogger(__name__)
+
+# Refresh an access token when it has less than this long left.
+REFRESH_MARGIN = 24 * 3600
+
+CANCELLED = "Challenge cancelled."
+
+SIZE_CHOICES = [app_commands.Choice(name=f"{s}×{s}", value=s) for s in BOARD_SIZES]
+RULES_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in RULE_LABELS.items()]
+TIME_CHOICES = [
+    app_commands.Choice(name=f"{key.title()}: {describe_time_control(key)}", value=key)
+    for key in TIME_CONTROLS
+]
+COLOR_CHOICES = [app_commands.Choice(name=c.title(), value=c) for c in COLORS]
+HANDICAP_CHOICES = [
+    app_commands.Choice(name="Even game", value="none"),
+    app_commands.Choice(name="Automatic (by rank)", value="auto"),
+]
+
+GAME_OPTION_DESCRIPTIONS = {
+    "size": "Board size",
+    "rules": "Rule set (decides how the game is scored)",
+    "time_control": "Time control preset",
+    "ranked": "Whether the game counts toward ratings",
+    "color": "Your stone color",
+    "handicap": "Even game or automatic handicap",
+}
+
+
+def game_options(func: Any) -> Any:
+    """Attach the shared game option choices and descriptions to a command."""
+    func = app_commands.describe(**GAME_OPTION_DESCRIPTIONS)(func)
+    return app_commands.choices(
+        size=SIZE_CHOICES,
+        rules=RULES_CHOICES,
+        time_control=TIME_CHOICES,
+        color=COLOR_CHOICES,
+        handicap=HANDICAP_CHOICES,
+    )(func)
+
+
+def _value(choice: Optional[app_commands.Choice]) -> Any:
+    return choice.value if choice is not None else None
+
+
+class NeedsRelink(Exception):
+    pass
+
+
+class ChallengeView(discord.ui.View):
+    def __init__(
+        self, cog: "OGSCog", challenge_id: int, challenger_id: int, game_url: Optional[str]
+    ) -> None:
+        super().__init__(timeout=24 * 3600)
+        self.cog = cog
+        self.challenge_id = challenge_id
+        self.challenger_id = challenger_id
+        if game_url:
+            self.add_item(discord.ui.Button(label="Open on OGS", url=game_url))
+
+    @discord.ui.button(label="Cancel challenge", style=discord.ButtonStyle.danger)
+    async def cancel(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        if interaction.user.id != self.challenger_id:
+            await interaction.response.send_message(
+                "Only the player who sent the challenge can cancel it.", ephemeral=True
+            )
+            return
+        await interaction.response.defer()
+        message = await self.cog.cancel_challenge(interaction.user.id, self.challenge_id)
+        if message == CANCELLED:
+            button.disabled = True
+            await interaction.edit_original_response(view=self)
+        await interaction.followup.send(message, ephemeral=True)
+
+
+class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on online-go.com"):
+    def __init__(self, bot: "OGSBot") -> None:
+        self.bot = bot
+        super().__init__()
+
+    @property
+    def db(self):
+        return self.bot.db
+
+    @property
+    def ogs(self):
+        return self.bot.ogs
+
+    async def token_for(self, account: Account) -> str:
+        """Return a usable access token, refreshing it first if it is close to expiring."""
+        if account.expires_at - time.time() > REFRESH_MARGIN:
+            return account.access_token
+        try:
+            tokens = await self.ogs.refresh(account.refresh_token)
+        except OGSError as exc:
+            log.warning("Token refresh failed for %s: %s", account.discord_id, exc)
+            raise NeedsRelink() from exc
+        self.db.update_tokens(account.discord_id, tokens)
+        return tokens.access_token
+
+    @app_commands.command(name="link", description="Link your OGS account so the bot can send challenges for you")
+    async def link(self, interaction: discord.Interaction) -> None:
+        state = self.db.create_oauth_state(interaction.user.id)
+        view = discord.ui.View()
+        view.add_item(discord.ui.Button(label="Sign in to OGS", url=self.ogs.authorize_url(state)))
+        await interaction.response.send_message(
+            "Sign in to OGS and allow access so the bot can send challenges from your "
+            "account. This link is just for you and works for 15 minutes.",
+            view=view,
+            ephemeral=True,
+        )
+
+    @app_commands.command(name="unlink", description="Remove your OGS account from the bot")
+    async def unlink(self, interaction: discord.Interaction) -> None:
+        account = self.db.get_account(interaction.user.id)
+        if not account:
+            await interaction.response.send_message("You don't have an OGS account linked.", ephemeral=True)
+            return
+        try:
+            await self.ogs.revoke(account.access_token)
+        except Exception:
+            log.warning("Could not revoke token for %s", interaction.user.id, exc_info=True)
+        self.db.delete_account(interaction.user.id)
+        await interaction.response.send_message(
+            f"Unlinked OGS player **{account.ogs_username}**.", ephemeral=True
+        )
+
+    @app_commands.command(name="status", description="Show your linked OGS account and game preferences")
+    async def status(self, interaction: discord.Interaction) -> None:
+        account = self.db.get_account(interaction.user.id)
+        linked = f"Linked to OGS player **{account.ogs_username}**." if account else "No OGS account linked yet. Run `/ogs link`."
+        prefs = self.db.get_prefs(interaction.user.id)
+        await interaction.response.send_message(
+            f"{linked}\nYour default game: {describe_prefs(prefs)}", ephemeral=True
+        )
+
+    @app_commands.command(name="prefs", description="Set your default game settings")
+    @game_options
+    async def prefs(
+        self,
+        interaction: discord.Interaction,
+        size: Optional[app_commands.Choice[int]] = None,
+        rules: Optional[app_commands.Choice[str]] = None,
+        time_control: Optional[app_commands.Choice[str]] = None,
+        ranked: Optional[bool] = None,
+        color: Optional[app_commands.Choice[str]] = None,
+        handicap: Optional[app_commands.Choice[str]] = None,
+    ) -> None:
+        current = self.db.get_prefs(interaction.user.id)
+        updated = current.with_overrides(
+            size=_value(size),
+            rules=_value(rules),
+            time_control=_value(time_control),
+            ranked=ranked,
+            color=_value(color),
+            handicap=_value(handicap),
+        )
+        if updated != current:
+            self.db.save_prefs(interaction.user.id, updated)
+            heading = "Saved. Your default game is now:"
+        else:
+            heading = "Your default game:"
+        await interaction.response.send_message(
+            f"{heading} {describe_prefs(updated)}", ephemeral=True
+        )
+
+    @app_commands.command(name="challenge", description="Challenge another player to a game on OGS")
+    @app_commands.describe(opponent="Who to challenge", name="Game name shown on OGS")
+    @game_options
+    async def challenge(
+        self,
+        interaction: discord.Interaction,
+        opponent: discord.Member,
+        size: Optional[app_commands.Choice[int]] = None,
+        rules: Optional[app_commands.Choice[str]] = None,
+        time_control: Optional[app_commands.Choice[str]] = None,
+        ranked: Optional[bool] = None,
+        color: Optional[app_commands.Choice[str]] = None,
+        handicap: Optional[app_commands.Choice[str]] = None,
+        name: Optional[str] = None,
+    ) -> None:
+        user = interaction.user
+        if opponent.id == user.id or opponent.bot:
+            await interaction.response.send_message("Pick another player to challenge.", ephemeral=True)
+            return
+
+        account = self.db.get_account(user.id)
+        if not account:
+            await interaction.response.send_message(
+                "Link your OGS account first with `/ogs link`.", ephemeral=True
+            )
+            return
+        opponent_account = self.db.get_account(opponent.id)
+        if not opponent_account:
+            await interaction.response.send_message(
+                f"{opponent.display_name} hasn't linked an OGS account yet. "
+                "Ask them to run `/ogs link`.",
+                ephemeral=True,
+            )
+            return
+
+        prefs = self.db.get_prefs(user.id).with_overrides(
+            size=_value(size),
+            rules=_value(rules),
+            time_control=_value(time_control),
+            ranked=ranked,
+            color=_value(color),
+            handicap=_value(handicap),
+        )
+        await interaction.response.defer(thinking=True)
+
+        try:
+            token = await self.token_for(account)
+        except NeedsRelink:
+            await interaction.followup.send(
+                "Your OGS sign-in has expired. Run `/ogs link` again.", ephemeral=True
+            )
+            return
+
+        body = build_challenge(prefs, name or f"{user.display_name} vs {opponent.display_name}")
+        try:
+            response = await self.ogs.challenge_player(token, opponent_account.ogs_id, body)
+        except OGSError as exc:
+            log.warning("Challenge failed: %s", exc)
+            await interaction.followup.send(
+                f"OGS rejected the challenge ({exc.status}): {exc.message[:300]}",
+                ephemeral=True,
+            )
+            return
+
+        challenge_id, game_id = parse_challenge_response(response)
+        log.info("Challenge response: %s", response)
+        game_url = self.ogs.game_url(game_id) if game_id else None
+        if challenge_id is not None:
+            self.db.record_challenge(
+                Challenge(challenge_id, game_id, user.id, opponent.id, interaction.channel_id)
+            )
+
+        text = (
+            f"{user.mention} (**{account.ogs_username}**) challenged "
+            f"{opponent.mention} (**{opponent_account.ogs_username}**) on OGS.\n"
+            f"{describe_prefs(prefs)}\n"
+            f"{opponent.display_name}, accept it from your OGS notifications"
+            + (f" or at {game_url}" if game_url else "")
+            + "."
+        )
+        view = (
+            ChallengeView(self, challenge_id, user.id, game_url)
+            if challenge_id is not None
+            else discord.utils.MISSING
+        )
+        await interaction.followup.send(text, view=view)
+
+    async def cancel_challenge(self, discord_id: int, challenge_id: int) -> str:
+        account = self.db.get_account(discord_id)
+        if not account:
+            return "Your OGS account is no longer linked, so I can't cancel it. Cancel it on OGS instead."
+        try:
+            token = await self.token_for(account)
+            await self.ogs.cancel_challenge(token, challenge_id)
+        except NeedsRelink:
+            return "Your OGS sign-in has expired. Run `/ogs link` again, or cancel it on OGS."
+        except OGSError as exc:
+            return f"OGS couldn't cancel the challenge ({exc.status}). It may already be accepted or gone."
+        self.db.delete_challenge(challenge_id)
+        return CANCELLED
+
+    async def cog_app_command_error(
+        self, interaction: discord.Interaction, error: app_commands.AppCommandError
+    ) -> None:
+        original = getattr(error, "original", error)
+        if isinstance(original, ValueError):
+            message = str(original)
+        else:
+            log.exception("Command failed", exc_info=original)
+            message = "Something went wrong running that command."
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)

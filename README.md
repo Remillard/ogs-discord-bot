@@ -1,0 +1,134 @@
+# discord-ogs-bot
+
+A Discord bot that sends Go challenges on [online-go.com](https://online-go.com)
+(OGS) between players in a Discord server. Games are played on OGS itself; the
+bot only sets them up.
+
+## How it works
+
+1. Each player runs `/ogs link` once and signs in to OGS. That gives the bot
+   permission to send challenges from their account, and tells it their OGS
+   username, so nobody has to type it (or claim someone else's).
+2. Players can set their usual game with `/ogs prefs`: board size, rules
+   (which also decide scoring), time control, ranked, color and handicap.
+3. `/ogs challenge @someone` sends a challenge on OGS from you to them, using
+   your preferences plus anything you override in the command. The bot posts
+   the challenge in the channel with a link and a Cancel button.
+4. The other player accepts on OGS.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/ogs link` | Sign in to OGS and link your account (private reply) |
+| `/ogs unlink` | Remove your linked account |
+| `/ogs status` | Show your linked account and default game |
+| `/ogs prefs [options]` | Show or change your default game |
+| `/ogs challenge @player [options]` | Challenge a linked player |
+
+Time control presets live in `ogsbot/settings.py` (`TIME_CONTROLS`):
+blitz, rapid, live and correspondence. Times are in seconds.
+
+## Setup
+
+### 1. Discord application
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications),
+   create an application and add a bot. Copy its token.
+2. Invite it to your server with the `bot` and `applications.commands` scopes.
+   It needs Send Messages and Use Application Commands; no privileged intents.
+
+### 2. OGS application
+
+1. Go to <https://online-go.com/oauth2/applications/> and register an app:
+   client type **confidential**, grant type **authorization code**.
+2. Add your redirect URI (see below). Copy the client ID and secret; the
+   secret is only shown once.
+
+**About the redirect URI:** after signing in, each player's own browser is sent
+there, so it has to be reachable by them. `http://localhost:8080/oauth/callback`
+only works when the person signing in is on the machine running the bot,
+which is fine for your own testing. For other players, the bot needs a public
+https address: a host, or a tunnel to your machine (for example Cloudflare
+Tunnel or ngrok) pointing at `WEB_PORT`.
+
+### 3. Run it
+
+Requires Python 3.9 or newer (developed on 3.14).
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env    # then fill it in
+.venv/bin/python -m ogsbot
+```
+
+Set `DISCORD_GUILD_ID` to your server's ID while testing so the commands show
+up right away; global commands can take a while to appear.
+
+The commands are registered as Discord slash commands, so Discord itself
+prompts for each option as you type: a member picker for the opponent, menus
+for size, rules, time control, color and handicap, and a short description of
+each option.
+
+## Behavior notes
+
+**Checks before a challenge.** `/ogs challenge` stops with a private reply,
+and contacts OGS only if all of these pass:
+
+- you picked yourself or a bot: "Pick another player to challenge."
+- you haven't linked: "Link your OGS account first with `/ogs link`."
+- the opponent hasn't linked: "NAME hasn't linked an OGS account yet. Ask
+  them to run `/ogs link`." The opponent is not notified.
+- your OGS sign-in expired and couldn't be renewed: asks you to run
+  `/ogs link` again.
+
+**Sign-ins.** OGS access and refresh tokens last 30 days. The bot renews a
+player's access when it has less than a day left, the next time they use a
+command that needs it. If renewal fails, they're asked to link again.
+
+**Only the challenger's access is used.** Challenges are sent from the
+challenger's OGS account. The opponent's link only tells the bot their OGS
+player ID.
+
+**The Cancel button** on a posted challenge works for the challenger only, and
+stops working after a day or when the bot restarts. The challenge can always
+be cancelled on OGS.
+
+## Check the OGS API first
+
+Before going through Discord, confirm that OGS accepts challenges from this
+setup with `scripts/try_challenge.py`:
+
+```sh
+.venv/bin/python scripts/try_challenge.py login
+.venv/bin/python scripts/try_challenge.py challenge FRIENDS_OGS_NAME --dry-run
+.venv/bin/python scripts/try_challenge.py challenge FRIENDS_OGS_NAME --cancel
+```
+
+The last one sends a real 9×9 unranked correspondence challenge and cancels it
+straight away. Drop `--cancel` to leave it for them to accept.
+
+## Tests
+
+```sh
+.venv/bin/python -m unittest
+```
+
+## Known unknowns
+
+The OGS REST API reference wasn't readable when this was written, so the
+challenge request follows what the OGS web client sends (its source on
+GitHub). Things to confirm with the test script:
+
+- that the API accepts an OAuth bearer token for creating challenges;
+- the exact reply (the code expects `challenge` and `game` fields);
+- whether OGS changes the time control "speed" itself;
+- whether the game page link works before the challenge is accepted.
+
+## Ideas for later
+
+- Post the result in the channel when a game ends.
+- A `/ogs cancel` command (the Cancel button stops working after a restart or a day).
+- Custom time controls instead of presets.
+- Challenging OGS players who aren't on the Discord server.
