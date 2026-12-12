@@ -3,12 +3,13 @@
 User-facing docs are in README.md. This file holds project state, decisions
 and the API research, so work can resume without redoing it.
 
-## Status (as of 2026-12-11)
+## Status (as of 2026-12-12)
 
 - First version written. 18 unit tests pass (`.venv/bin/python -m unittest`);
   all five slash commands register with discord.py 2.7.1.
-- **Never run against real OGS or Discord yet.** No `.env` exists. First
-  commit made on branch `main`; no remote yet.
+- **Never run against real OGS or Discord yet.** No `.env` exists.
+- On GitHub: `git@github.com:Remillard/ogs-discord-bot.git`, branch `main`
+  (SHA-1 object format). MIT license.
 - The venv is Python 3.14.11 (Homebrew `python@3.14`). Code also works on 3.9+.
 
 ## Next steps (the user does 1-3; they need accounts and secrets)
