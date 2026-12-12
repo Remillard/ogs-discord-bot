@@ -7,23 +7,37 @@ and the API research, so work can resume without redoing it.
 
 - First version written. 18 unit tests pass (`.venv/bin/python -m unittest`);
   all five slash commands register with discord.py 2.7.1.
-- **Never run against real OGS or Discord yet.** No `.env` exists.
+- **OGS side tested for real on 2026-12-12** with `scripts/try_challenge.py`:
+  sign-in, player lookup, direct challenge and cancel all work, with no code
+  changes needed. The opponent's side has not been seen yet (see next steps).
+- **Never run against Discord yet.** `.env` has the OGS credentials; the
+  Discord token and server ID are still to be added.
 - On GitHub: `git@github.com:Remillard/ogs-discord-bot.git`, branch `main`
   (SHA-1 object format). MIT license.
 - The venv is Python 3.14.11 (Homebrew `python@3.14`). Code also works on 3.9+.
 
 ## Next steps (the user does 1-3; they need accounts and secrets)
 
-1. Register an OGS OAuth2 app at https://online-go.com/oauth2/applications/
-   (confidential, authorization-code grant), fill in `.env` from `.env.example`.
-2. Run `scripts/try_challenge.py login`, then
-   `challenge <friend's OGS name> --cancel`. This is the real test of the OGS
-   API. If it fails, adjust `build_challenge()` / `OGSClient` from the error.
-3. Create the Discord bot token, invite it, set `DISCORD_GUILD_ID`, run
-   `.venv/bin/python -m ogsbot`.
-4. Hosting the OAuth callback for other players: needs a public https URL
-   (host or tunnel such as Cloudflare Tunnel / ngrok). localhost only works
-   for the person running the bot.
+1. Create a personal Discord test server and the Discord application. Put
+   `DISCORD_TOKEN` and `DISCORD_GUILD_ID` in `.env`, invite the bot (scopes
+   `bot` and `applications.commands`, Send Messages permission), run
+   `.venv/bin/python -m ogsbot`, and try `/ogs link`, `status` and `prefs`.
+2. Two-account OGS test (second computer or a private browser window), using
+   `scripts/try_challenge.py challenge NAME` without `--cancel`. Check: is the
+   opponent notified, and only after a reload? Can they accept, and does the
+   game start as 9x9 with the right rules and time control? What does the
+   game link show before they accept? On the first try the opponent didn't
+   see the challenge, possibly because they weren't signed in.
+3. Hosting: the user has a Google Cloud machine that serves web images. Plan:
+   separate non-root user, systemd, `.env` and database readable only by that
+   user, `WEB_HOST=127.0.0.1`, existing web server forwards only
+   `/oauth/callback` over HTTPS. Need from the user: OS, web server, whether
+   it has a domain with HTTPS. Until then (or with a tunnel), only people on
+   the bot's own machine can link, so `/ogs challenge` can't be fully tested.
+4. Ask the admin of the user's Go community server to add the bot (the user
+   isn't an admin there; adding needs Manage Server, so send an invite link;
+   Public Bot must be on). Do the TODO lists below first; per-server opt-in
+   can wait if the bot leaves the test server or a separate test bot is used.
 
 ## Design decisions
 
@@ -64,13 +78,21 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   main_time/period_time/periods; canadian main_time/period_time/
   stones_per_period; simple per_move; absolute total_time; each also has
   system, speed (blitz/rapid/live/correspondence), pause_on_weekends.
-- Response: `challenge` (id), `uuid`, `game` (object with id, or a bare id).
-- Cancel: `DELETE /api/v1/me/challenges/{id}`.
-- Not found: accept/list endpoints, game outcome fields. The web client keeps
-  challenges alive over its websocket (`challenge/keepalive`); a forum report
-  says API-created challenges can linger until cancelled.
-- Unverified: bearer tokens accepted for challenge POST, whether OGS
-  recomputes `speed`, whether `/game/{id}` works before acceptance.
+- Response to a direct challenge (seen): `status` "ok", `challenge` (id),
+  `game` (a bare id). The web client source also allows `uuid` and `game` as
+  an object.
+- Cancel: `DELETE /api/v1/me/challenges/{id}` (works; the challenge then 404s).
+- Pending challenges: `GET /api/v1/me/challenges` and `/me/challenges/{id}`
+  (bearer token). `GET /api/v1/games/{id}` works before acceptance, without
+  sign-in, with null players and `started`.
+- Not found: accept endpoint. `outcome`, `black_lost`, `white_lost` and
+  `ended` exist on the game object but haven't been seen for a finished game.
+  The web client keeps challenges alive over its websocket
+  (`challenge/keepalive`); a forum report says API-created challenges can
+  linger until cancelled.
+- Before acceptance, the `/game/{id}` page showed an empty 19x19 board for a
+  9x9 challenge (the stored game was 9x9). The bot's "Open on OGS" button goes
+  there, so consider removing or redirecting it.
 
 ## TODO before opening the bot to a wider server
 
