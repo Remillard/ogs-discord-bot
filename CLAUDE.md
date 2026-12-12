@@ -72,6 +72,32 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
 - Unverified: bearer tokens accepted for challenge POST, whether OGS
   recomputes `speed`, whether `/game/{id}` works before acceptance.
 
+## TODO before opening the bot to a wider server
+
+- **Link confirmation page.** Someone can send their own `/ogs link` URL to
+  another person; if that person approves it, their OGS account is linked to
+  the sender's Discord account. Have the callback show the Discord account
+  name and require a confirming click before saving the link.
+- **Challenge cooldown.** `/ogs challenge` has no rate limit, so a linked user
+  can spam opponents.
+
+## TODO before running on more than one Discord server
+
+Links and prefs are keyed by Discord user ID only, so today a link works on
+every server the bot is in.
+
+- **Per-server opt-in (decided by the user, for privacy).** Keep one OGS
+  sign-in per person, but on each server a player can't be challenged and
+  their OGS username isn't shown until they opt in there. Needs a table keyed
+  by (discord_id, guild_id).
+  Suggested details, not decided: running `/ogs link` on a server counts as
+  opting in there; challenging someone who hasn't opted in gives the same
+  reply as for someone who hasn't linked, so it doesn't reveal a link.
+- **Optional:** a different OGS account on one server, as an override that
+  falls back to the main link (suggested by Claude, not decided).
+- Leave `DISCORD_GUILD_ID` blank so commands register globally, and clear the
+  test server's copies or its commands may show up twice.
+
 ## Ideas not yet built
 
 Post game results to the channel; `/ogs cancel` command; custom time
