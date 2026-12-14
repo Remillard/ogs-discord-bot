@@ -87,6 +87,10 @@ and contacts OGS only if all of these pass:
 player's access when it has less than a day left, the next time they use a
 command that needs it. If renewal fails, they're asked to link again.
 
+**Token storage.** The bot never sees OGS passwords. It stores each player's
+OGS tokens in its SQLite database, as plain text unless `TOKEN_ENCRYPTION_KEY`
+is set (see `.env.example`). Turn that on before hosting the bot for others.
+
 **Only the challenger's access is used.** Challenges are sent from the
 challenger's OGS account. The opponent's link only tells the bot their OGS
 player ID.

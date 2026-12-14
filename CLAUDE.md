@@ -52,6 +52,9 @@ and the API research, so work can resume without redoing it.
 - Default game: 19x19, Japanese, live, unranked, color automatic, even game.
 - Single process: discord.py bot plus an aiohttp web server for
   `/oauth/callback`; SQLite storage (`ogsbot/db.py`).
+- Token encryption (`ogsbot/token_cipher.py`, Fernet) is built but off while
+  debugging, as the user asked. Setting `TOKEN_ENCRYPTION_KEY` turns it on and
+  encrypts existing tokens at the next start.
 - Opponent is not notified when a challenge fails because they haven't
   linked (an offered option: post a public nudge instead).
 
@@ -93,6 +96,12 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
 - Before acceptance, the `/game/{id}` page showed an empty 19x19 board for a
   9x9 challenge (the stored game was 9x9). The bot's "Open on OGS" button goes
   there, so consider removing or redirecting it.
+
+## TODO before hosting
+
+- Set `TOKEN_ENCRYPTION_KEY` in the host's `.env`; keep the key out of database
+  backups.
+- `/ogs unlink` revokes only the access token; revoke the refresh token too.
 
 ## TODO before opening the bot to a wider server
 

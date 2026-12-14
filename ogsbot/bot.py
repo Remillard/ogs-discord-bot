@@ -13,6 +13,7 @@ from .config import Config
 from .db import Database
 from .oauth_server import OAuthServer
 from .ogs import OGSClient
+from .token_cipher import TokenCipher
 
 log = logging.getLogger(__name__)
 
@@ -25,7 +26,9 @@ class OGSBot(commands.Bot):
     async def setup_hook(self) -> None:
         cfg = self.config
         self.http_session = aiohttp.ClientSession(headers={"User-Agent": "discord-ogs-bot"})
-        self.db = Database(cfg.database_path)
+        cipher = TokenCipher(cfg.token_encryption_key)
+        self.db = Database(cfg.database_path, cipher)
+        log.info("Token encryption is %s", "on" if cipher.enabled else "off")
         self.ogs = OGSClient(
             self.http_session,
             cfg.ogs_base_url,

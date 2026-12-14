@@ -11,6 +11,7 @@ from typing import Optional
 
 from .ogs import TokenSet
 from .settings import GamePrefs
+from .token_cipher import TokenCipher
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -63,11 +64,33 @@ class Challenge:
 
 
 class Database:
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, cipher: Optional[TokenCipher] = None) -> None:
+        self.cipher = cipher or TokenCipher()
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
+        # Overwrite replaced and deleted rows, so old tokens don't linger in the file.
+        self.conn.execute("PRAGMA secure_delete = ON")
         self.conn.executescript(SCHEMA)
         self.conn.commit()
+        try:
+            self._prepare_tokens()
+        except Exception:
+            self.conn.close()
+            raise
+
+    def _prepare_tokens(self) -> None:
+        """Check that stored tokens are readable, and encrypt plain ones if encryption is on."""
+        rows = self.conn.execute(
+            "SELECT discord_id, access_token, refresh_token, expires_at FROM accounts"
+        ).fetchall()
+        for row in rows:
+            tokens = TokenSet(
+                self.cipher.decrypt(row["access_token"]),
+                self.cipher.decrypt(row["refresh_token"]),
+                row["expires_at"],
+            )
+            if self.cipher.enabled:
+                self.update_tokens(row["discord_id"], tokens)
 
     def close(self) -> None:
         self.conn.close()
@@ -84,8 +107,8 @@ class Database:
                     discord_id,
                     ogs_id,
                     ogs_username,
-                    tokens.access_token,
-                    tokens.refresh_token,
+                    self.cipher.encrypt(tokens.access_token),
+                    self.cipher.encrypt(tokens.refresh_token),
                     tokens.expires_at,
                 ),
             )
@@ -95,14 +118,24 @@ class Database:
             self.conn.execute(
                 "UPDATE accounts SET access_token = ?, refresh_token = ?, expires_at = ?"
                 " WHERE discord_id = ?",
-                (tokens.access_token, tokens.refresh_token, tokens.expires_at, discord_id),
+                (
+                    self.cipher.encrypt(tokens.access_token),
+                    self.cipher.encrypt(tokens.refresh_token),
+                    tokens.expires_at,
+                    discord_id,
+                ),
             )
 
     def get_account(self, discord_id: int) -> Optional[Account]:
         row = self.conn.execute(
             "SELECT * FROM accounts WHERE discord_id = ?", (discord_id,)
         ).fetchone()
-        return Account(**dict(row)) if row else None
+        if not row:
+            return None
+        fields = dict(row)
+        for name in ("access_token", "refresh_token"):
+            fields[name] = self.cipher.decrypt(fields[name])
+        return Account(**fields)
 
     def delete_account(self, discord_id: int) -> bool:
         with self.conn:

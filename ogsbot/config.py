@@ -20,6 +20,7 @@ class Config:
     web_port: int
     database_path: str
     guild_id: Optional[int]
+    token_encryption_key: Optional[str]
 
 
 def _required(name: str) -> str:
@@ -42,4 +43,5 @@ def load_config() -> Config:
         web_port=int(os.environ.get("WEB_PORT", "8080")),
         database_path=os.environ.get("DATABASE_PATH", "ogsbot.sqlite3"),
         guild_id=int(guild) if guild else None,
+        token_encryption_key=os.environ.get("TOKEN_ENCRYPTION_KEY", "").strip() or None,
     )
