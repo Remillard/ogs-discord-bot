@@ -5,11 +5,11 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-15)
 
-- First version written. 42 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 47 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
-  2026-12-15** (see Hosting). `/ogs status`, `/ogs link` (three people) and
-  `/ogs challenge` work for real, on the version before the
-  `link-confirm-cooldown` branch. No challenge has been accepted yet.
+  2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
+  page, and `/ogs challenge` work for real; three people have linked. No
+  challenge has been accepted, or declined from Discord, yet.
 - **OGS side tested for real on 2026-12-12** with `scripts/try_challenge.py`:
   sign-in, player lookup, direct challenge and cancel all work, with no code
   changes needed. The opponent's side has not been seen yet (see next steps).
@@ -20,10 +20,9 @@ and the API research, so work can resume without redoing it.
 
 ## Next steps
 
-1. Review and deploy the `link-confirm-cooldown` branch (link confirmation
-   page, 30 s challenge cooldown, opponent can decline from Discord) before
-   announcing the bot. No nginx change is needed: the confirm button posts to
-   `/oauth/callback`.
+1. Review and deploy the `renew-sign-ins` branch. Renewal hasn't been tried
+   against OGS; the first real one happens when someone linked for over a day
+   sends or closes a challenge.
 2. Check that the service starts at boot (`systemctl is-enabled ogsbot`).
 3. Accept a challenge sent from Discord. Does the game start with the right
    size, rules and time control? Is the opponent notified on OGS without a
@@ -86,6 +85,9 @@ bot is stopped.
 - Signing in to OGS doesn't link by itself: the callback page names both
   accounts and needs a confirming click, so a forwarded `/ogs link` URL can't
   quietly link someone else's OGS account. Unconfirmed tokens stay in memory.
+- Sign-ins are renewed on use once they're a day old (`REFRESH_MARGIN`), since
+  OGS access and refresh tokens expire together after 30 days. If renewal fails
+  but the access token is still valid, it's used anyway.
 - Challenge cooldown is per challenger, in memory, 30 s (`CHALLENGE_COOLDOWN`;
   value picked by Claude).
 - Opponent is not notified when a challenge fails because they haven't

@@ -94,8 +94,10 @@ opens another person's sign-in link can see whose Discord account it is for, and
 cancel. The page works for 10 minutes; a bot restart also ends it.
 
 **Sign-ins.** OGS access and refresh tokens last 30 days. The bot renews a
-player's access when it has less than a day left, the next time they use a
-command that needs it. If renewal fails, they're asked to link again.
+player's sign-in when they send or close a challenge, at most about once a day,
+so anyone who does that at least once a month stays linked. After 30 days
+without it, they're asked to link again. Others can still challenge them either
+way.
 
 **Token storage.** The bot never sees OGS passwords. It stores each player's
 OGS tokens in its SQLite database, as plain text unless `TOKEN_ENCRYPTION_KEY`

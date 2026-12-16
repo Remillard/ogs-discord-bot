@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import enum
 import logging
 import math
 import time
 from typing import TYPE_CHECKING, Any, Optional
 
+import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -32,8 +34,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Refresh an access token when it has less than this long left.
-REFRESH_MARGIN = 24 * 3600
+# Renew a sign-in when it has less than this long left. OGS sign-ins last 30 days,
+# so this renews at most daily, and anyone active once a month stays linked.
+REFRESH_MARGIN = 29 * 24 * 3600
 
 
 class CloseResult(enum.Enum):
@@ -135,6 +138,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
     def __init__(self, bot: "OGSBot") -> None:
         self.bot = bot
         self.challenge_cooldown = Cooldown(CHALLENGE_COOLDOWN)
+        self._refresh_lock = asyncio.Lock()
         super().__init__()
 
     @property
@@ -146,16 +150,27 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         return self.bot.ogs
 
     async def token_for(self, account: Account) -> str:
-        """Return a usable access token, refreshing it first if it is close to expiring."""
+        """Return a usable access token, renewing the sign-in first if it is due."""
         if account.expires_at - time.time() > REFRESH_MARGIN:
             return account.access_token
-        try:
-            tokens = await self.ogs.refresh(account.refresh_token)
-        except OGSError as exc:
-            log.warning("Token refresh failed for %s: %s", account.discord_id, exc)
-            raise NeedsRelink() from exc
-        self.db.update_tokens(account.discord_id, tokens)
-        return tokens.access_token
+        # A refresh token may only work once, so two commands must not both use it.
+        async with self._refresh_lock:
+            current = self.db.get_account(account.discord_id)
+            if current is None:
+                raise NeedsRelink()
+            if current.expires_at - time.time() > REFRESH_MARGIN:
+                return current.access_token  # another command just renewed it
+            try:
+                tokens = await self.ogs.refresh(current.refresh_token)
+            except (OGSError, aiohttp.ClientError, asyncio.TimeoutError) as exc:
+                log.warning("Token refresh failed for %s: %s", current.discord_id, exc)
+                if current.expires_at > time.time():
+                    return current.access_token  # still good, so try again next time
+                if isinstance(exc, OGSError):
+                    raise NeedsRelink() from exc
+                raise
+            self.db.update_tokens(current.discord_id, tokens)
+            return tokens.access_token
 
     @app_commands.command(name="link", description="Link your OGS account so the bot can send challenges for you")
     async def link(self, interaction: discord.Interaction) -> None:
