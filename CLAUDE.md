@@ -134,3 +134,34 @@ every server the bot is in.
 Post game results to the channel; `/ogs cancel` command; custom time
 controls; challenging OGS players who aren't on the Discord server;
 autocomplete for OGS usernames.
+
+## Future: tournament mode (not now)
+
+The user wants to come back to this once game creation, publishing and linking
+all work: run a Go tournament on Discord, with OGS hosting the games. Don't
+start on it until they ask.
+
+**Requested:** self and manual registration, McMahon pairing, manual editing
+of pairings, standardized time controls and game names, publishing match-ups.
+
+Suggested by Claude on 2026-12-14, not decided:
+
+- A separate `/tournament` command group in this bot. The bot holds the
+  tournament state; OGS only hosts the games.
+- Reusable: OGS links, `TIME_CONTROLS`, game names, fixed colors, SQLite.
+- Needed first: token refresh and challenge sending moved out of `OGSCog` into
+  a shared service; explicit handicap and komi in `build_challenge` (today only
+  even or OGS automatic); buttons that survive a restart; organizer permissions.
+- Pairing engine as pure Python with no Discord or OGS calls, so it can be
+  tested with simulated events (weighted matching, e.g. `networkx`).
+- Pairings start as an organizer-only draft, get edited, then are published.
+- Results: poll `GET /api/v1/games/{id}`, with organizer override. Depends on
+  seeing what a finished game returns (see OGS API research).
+- Check first whether OGS's own tournaments already cover enough of this.
+- Auto-sending a game needs at least one linked player. Joining must say that
+  the bot will send games from the player's account and show their OGS name.
+- OGS sign-ins last 30 days, so long correspondence events need scheduled
+  token refresh.
+
+Open questions: live rounds or correspondence; handicap or even games; whether
+every player must link OGS; who can organize (a role, or Manage Server).
