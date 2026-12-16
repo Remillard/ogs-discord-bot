@@ -189,7 +189,51 @@ every server the bot is in.
 - Leave `DISCORD_GUILD_ID` blank so commands register globally, and clear the
   test server's copies or its commands may show up twice.
 
+- **Self-service install (user's idea, 2026-12-15).** A way on the web page for
+  another Discord admin to add the bot without the user doing anything.
+  Suggested by Claude, not decided: an "Add to Discord" link to Discord's own
+  install page. Needs the app set to public in the Discord developer portal and
+  global commands (above). Discord installs bots per server, not per channel,
+  and the person needs Manage Server there. Do the per-server opt-in first.
+
 ## Ideas not yet built
+
+**Open challenges (user's idea, 2026-12-15; approach undecided).** List open
+games that anyone can pick up. Two options:
+
+- Create them on OGS (`POST /api/v1/challenges`): anyone on OGS can accept, not
+  just the Discord server. They may linger or need the websocket keepalive (see
+  OGS API research), and the bot must notice when one is taken.
+- Keep them in the bot: post a message with an Accept button, and send a normal
+  direct challenge once a linked player clicks it. Reuses the existing code and
+  leaves nothing on OGS until then. Claude suggests starting here.
+
+**Game list (also asked for by another player, 2026-12-15).** Show open games and
+games underway, the latter just as links. Sketch from Claude, not decided:
+
+- A `/ogs games` command with two sections, Open and Underway. Checking on
+  demand avoids a background poller; a pinned, self-updating message could
+  come later.
+- Underway comes from the `challenges` table, which already keeps `game_id`
+  after acceptance. Check each with `GET /api/v1/games/{id}` (no sign-in
+  needed). First confirm what `started` and `ended` look like on accepted and
+  finished games, and what a game declined on OGS returns.
+- The table has `channel_id` but no server ID; add one so each server lists only
+  its own games. Finished games need removing or marking.
+- Only covers games sent through the bot.
+- Persistent board (suggested by the same player, via an LLM; sound, not
+  decided): one message per server, edited in place, with its channel and
+  message IDs stored. Share the rendering with `/ogs games`. Bot actions can
+  trigger an edit, but accepts, declines and results on OGS need a poll every
+  few minutes. Edits don't notify anyone, Discord limits edits to messages over
+  an hour old more tightly, and the board must be reposted if someone deletes it.
+- Scaling (user's concern): polling load follows the number of tracked games, not
+  servers. 500 games every 5 minutes is about 100 requests a minute. Options:
+  `/ogs games` on demand with a short cache; poll by game speed (correspondence
+  hourly or slower); stop tracking stale challenges; one global request budget.
+  OGS's API rate limits haven't been looked up; do that before any polling.
+
+Other ideas:
 
 Post game results to the channel; `/ogs cancel` command; named
 custom times; challenging OGS players who aren't on the Discord server;
