@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-15)
 
-- First version written. 51 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 52 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. No
@@ -20,11 +20,10 @@ and the API research, so work can resume without redoing it.
 
 ## Next steps
 
-1. Review and deploy the `renew-sign-ins` branch (sign-in renewal, challenge
-   buttons that survive a restart, unlink revokes both tokens). Renewal hasn't
-   been tried against OGS; the first real one happens when someone linked for
-   over a day sends or closes a challenge.
-2. Check that the service starts at boot (`systemctl is-enabled ogsbot`).
+1. Pull and restart on the host to pick up the request log fix. Everything
+   before it is deployed, and the service starts at boot.
+2. Check the log after someone linked for over a day sends or closes a
+   challenge: that will be the first sign-in renewal against the real OGS.
 3. Accept a challenge sent from Discord. Does the game start with the right
    size, rules and time control? Is the opponent notified on OGS without a
    reload? Then try Cancel / decline from both sides.
@@ -91,6 +90,8 @@ bot is stopped.
 - Sign-ins are renewed on use once they're a day old (`REFRESH_MARGIN`), since
   OGS access and refresh tokens expire together after 30 days. If renewal fails
   but the access token is still valid, it's used anyway.
+- The bot's web server keeps no request log, since the callback URL carries the
+  OAuth code.
 - Challenge cooldown is per challenger, in memory, 30 s (`CHALLENGE_COOLDOWN`;
   value picked by Claude).
 - Opponent is not notified when a challenge fails because they haven't

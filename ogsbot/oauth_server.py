@@ -111,7 +111,8 @@ class OAuthServer:
         return app
 
     async def start(self) -> None:
-        self._runner = web.AppRunner(self.make_app())
+        # No request log: the callback URL contains the OAuth code.
+        self._runner = web.AppRunner(self.make_app(), access_log=None)
         await self._runner.setup()
         await web.TCPSite(self._runner, self.host, self.port).start()
         log.info("OAuth callback server listening on %s:%s", self.host, self.port)

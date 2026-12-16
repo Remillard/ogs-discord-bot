@@ -1,8 +1,10 @@
+import logging
 import re
 import time
 import unittest
 from unittest import mock
 
+import aiohttp
 from aiohttp.test_utils import TestClient, TestServer
 
 from ogsbot import oauth_server
@@ -96,6 +98,20 @@ class LinkConfirmationTests(unittest.IsolatedAsyncioTestCase):
         resp, _, _ = await self.sign_in()
         self.assertIn("frame-ancestors 'none'", resp.headers["Content-Security-Policy"])
         self.assertEqual(resp.headers["Cache-Control"], "no-store")
+
+    async def test_sign_in_code_is_not_logged(self):
+        server = OAuthServer(self.db, self.ogs, "127.0.0.1", 0, self.describe_user)
+        with self.assertLogs(level="DEBUG") as logs:
+            logging.getLogger("aiohttp.access").setLevel(logging.INFO)
+            await server.start()
+            self.addAsyncCleanup(server.stop)
+            port = server._runner.addresses[0][1]
+            url = f"http://127.0.0.1:{port}{CALLBACK_PATH}?state=x&code=secret-code"
+            async with aiohttp.ClientSession() as session:
+                async with session.get(url) as resp:
+                    self.assertEqual(resp.status, 400)
+            await server.stop()
+        self.assertNotIn("secret-code", "\n".join(logs.output))
 
 
 if __name__ == "__main__":
