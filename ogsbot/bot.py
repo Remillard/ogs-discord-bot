@@ -22,6 +22,7 @@ class OGSBot(commands.Bot):
     def __init__(self, config: Config) -> None:
         super().__init__(command_prefix=commands.when_mentioned, intents=discord.Intents.default())
         self.config = config
+        self.online = False  # connected to Discord; is_ready() stays True after a drop
 
     async def setup_hook(self) -> None:
         cfg = self.config
@@ -46,6 +47,7 @@ class OGSBot(commands.Bot):
             cfg.web_port,
             describe_user=self.describe_user,
             on_linked=self.notify_linked,
+            is_online=lambda: self.online,
         )
         await self.oauth_server.start()
 
@@ -71,7 +73,14 @@ class OGSBot(commands.Bot):
         await user.send(f"Your OGS account **{username}** is now linked.")
 
     async def on_ready(self) -> None:
+        self.online = True
         log.info("Logged in as %s", self.user)
+
+    async def on_resumed(self) -> None:
+        self.online = True
+
+    async def on_disconnect(self) -> None:
+        self.online = False
 
     async def close(self) -> None:
         if hasattr(self, "oauth_server"):

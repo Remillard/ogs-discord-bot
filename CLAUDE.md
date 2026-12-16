@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-15)
 
-- First version written. 77 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 79 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. No
@@ -89,6 +89,10 @@ bot is stopped.
   bot restarts. `tests/test_docs_page.py` fails if it misses a command, option or
   preset. It's titled OGS Discord Bot, because the bot's name can differ per
   Discord server.
+- Online status: the help page fetches `/status` from the bot (`{"online": ...}`,
+  connected to Discord or not). A 502 from nginx means the bot isn't running.
+  Needs one nginx rule in the `nigiri.cc` site, not added yet:
+  `location = /status { proxy_pass http://127.0.0.1:8080; }`
 - Availability (`/ogs available`, `/ogs unavailable`): default available. Lookup
   is server setting, then everywhere (`guild_id` 0), then `DEFAULT_AVAILABLE`.
   Setting `everywhere` clears the per-server rows, so the last command wins.

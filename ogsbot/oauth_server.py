@@ -1,4 +1,4 @@
-"""The small web server that receives the OGS sign-in redirect.
+"""The small web server for the OGS sign-in redirect and the bot's status.
 
 Signing in doesn't link anything by itself. The callback shows which OGS and
 Discord accounts would be linked, and only a click on that page saves the link.
@@ -23,6 +23,7 @@ from .ogs import OGSClient, OGSError, TokenSet
 log = logging.getLogger(__name__)
 
 CALLBACK_PATH = "/oauth/callback"
+STATUS_PATH = "/status"
 
 # How long someone has to confirm after signing in.
 CONFIRM_MAX_AGE = 10 * 60
@@ -90,6 +91,7 @@ class OAuthServer:
         port: int,
         describe_user: DescribeUser,
         on_linked: Optional[LinkedCallback] = None,
+        is_online: Callable[[], bool] = lambda: False,
     ) -> None:
         self.db = db
         self.ogs = ogs
@@ -97,6 +99,7 @@ class OAuthServer:
         self.port = port
         self.describe_user = describe_user
         self.on_linked = on_linked
+        self.is_online = is_online
         # In memory only, so unconfirmed tokens are never written to disk.
         self._pending: Dict[str, PendingLink] = {}
         self._runner: Optional[web.AppRunner] = None
@@ -104,6 +107,7 @@ class OAuthServer:
     def make_app(self) -> web.Application:
         app = web.Application()
         app.router.add_get("/", self.health)
+        app.router.add_get(STATUS_PATH, self.status)
         # allow_head=False: a HEAD request must not use up a sign-in.
         app.router.add_get(CALLBACK_PATH, self.callback, allow_head=False)
         # Same path as the callback, so a web server in front needs only one rule.
@@ -123,6 +127,12 @@ class OAuthServer:
 
     async def health(self, request: web.Request) -> web.Response:
         return web.Response(text="ok")
+
+    async def status(self, request: web.Request) -> web.Response:
+        """Tell the help page whether the bot is connected to Discord."""
+        return web.json_response(
+            {"online": self.is_online()}, headers={"Cache-Control": "no-store"}
+        )
 
     def _take_pending(self, token: str) -> Optional[PendingLink]:
         """Remove and return a pending link, or None if unknown or expired."""

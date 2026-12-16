@@ -23,8 +23,15 @@ class LinkConfirmationTests(unittest.IsolatedAsyncioTestCase):
         self.ogs.revoke_tokens = mock.AsyncMock()
         self.describe_user = mock.AsyncMock(return_value="@someone")
         self.on_linked = mock.AsyncMock()
+        self.online = True
         server = OAuthServer(
-            self.db, self.ogs, "127.0.0.1", 0, self.describe_user, self.on_linked
+            self.db,
+            self.ogs,
+            "127.0.0.1",
+            0,
+            self.describe_user,
+            self.on_linked,
+            is_online=lambda: self.online,
         )
         self.client = TestClient(TestServer(server.make_app()))
         await self.client.start_server()
@@ -40,6 +47,13 @@ class LinkConfirmationTests(unittest.IsolatedAsyncioTestCase):
 
     async def press(self, token, action):
         return await self.client.post(CALLBACK_PATH, data={"token": token, "action": action})
+
+    async def test_status_follows_the_connection(self):
+        for online in (True, False):
+            self.online = online
+            resp = await self.client.get("/status")
+            self.assertEqual(await resp.json(), {"online": online})
+            self.assertEqual(resp.headers["Cache-Control"], "no-store")
 
     async def test_sign_in_alone_links_nothing(self):
         resp, text, token = await self.sign_in()

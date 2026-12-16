@@ -36,6 +36,9 @@ th { font-size: .9rem; color: var(--muted); font-weight: 600; }
 td:first-child code { white-space: nowrap; }
 li { margin: .35rem 0; }
 footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(--muted); font-size: .92rem; border-top: 1px solid var(--line); }
+#status::before { content: ""; display: inline-block; width: .65em; height: .65em; margin-right: .45em; border-radius: 50%; background: var(--muted); }
+#status.online::before { background: #2e9e4f; }
+#status.offline::before { background: #d04437; }
 @media (max-width: 30rem) { header { padding-top: 1.75rem; gap: 1rem; } header svg { width: 4.5rem; } h1 { font-size: 1.6rem; } table { font-size: .9rem; } th, td { padding-right: .5rem; } }
 </style>
 </head>
@@ -50,6 +53,7 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
   <div>
     <h1>OGS Discord Bot</h1>
     <p>Sets up Go games on <a href="https://online-go.com">online-go.com</a> (OGS) from your Discord server.</p>
+    <p id="status" role="status" hidden></p>
   </div>
 </header>
 <main>
@@ -143,5 +147,26 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
 <footer>
   Not affiliated with OGS or Discord. The code is <a href="https://github.com/Remillard/ogs-discord-bot">on GitHub</a>.
 </footer>
+<script>
+// The bot answers /status itself. If it isn't running, nginx answers with a 502 instead.
+async function checkStatus() {
+  let state = "unknown";
+  try {
+    const reply = await fetch("/status", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    if (reply.ok) state = (await reply.json()).online ? "online" : "offline";
+    else if (reply.status === 502) state = "offline";
+  } catch (error) { /* leave it unknown */ }
+  const line = document.getElementById("status");
+  line.className = state;
+  line.textContent = {
+    online: "The bot is online.",
+    offline: "The bot is offline right now.",
+    unknown: "Couldn't check whether the bot is online.",
+  }[state];
+  line.hidden = false;
+}
+checkStatus();
+setInterval(() => { if (!document.hidden) checkStatus(); }, 60000);
+</script>
 </body>
 </html>

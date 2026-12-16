@@ -47,7 +47,9 @@ a cap. A custom time set in `/ogs prefs` is saved and becomes your default. It
 stays saved if you switch to a preset, and choosing **Custom** brings it back.
 One typed in `/ogs challenge` is for that game only.
 
-Help for players is in `web/index.html`, a single static page. The tests check
+Help for players is in `web/index.html`, a single static page. It shows whether
+the bot is online by asking `/status`, which the web server in front must forward
+to the bot. "Online" means connected to Discord; it doesn't check OGS. The tests check
 that it lists every command, option and preset.
 
 ## Setup
