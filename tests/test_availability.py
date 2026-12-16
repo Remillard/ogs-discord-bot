@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from ogsbot.commands import OGSCog
-from ogsbot.db import EVERYWHERE, Database
+from ogsbot.db import Database
 from ogsbot.ogs import TokenSet
 
 CHALLENGER, OPPONENT = 1, 2
@@ -17,6 +17,7 @@ class AvailabilityTests(unittest.IsolatedAsyncioTestCase):
         for discord_id in (CHALLENGER, OPPONENT):
             tokens = TokenSet(f"token{discord_id}", "r", 9e12)
             self.db.save_account(discord_id, discord_id * 10, f"p{discord_id}", tokens)
+            self.db.opt_in(discord_id, HERE)
         self.ogs = mock.Mock(
             challenge_player=mock.AsyncMock(return_value={"challenge": 5, "game": 9}),
             game_url=mock.Mock(return_value="https://example.test/game/9"),
@@ -45,31 +46,46 @@ class AvailabilityTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def available(self):
-        return [self.db.is_available(OPPONENT, guild) for guild in (HERE, ELSEWHERE)]
+        return [self.db.get_availability(OPPONENT, guild) for guild in (HERE, ELSEWHERE)]
 
-    async def test_available_by_default(self):
-        self.assertEqual(self.available(), [True, True])
+    async def test_opted_in_where_linked_only(self):
+        self.assertEqual(self.available(), [True, None])
         await self.challenge(HERE)
+        self.ogs.challenge_player.assert_awaited_once()
+        self.assertEqual(self.db.get_challenge(5).guild_id, HERE)
+
+    async def test_not_opted_in_looks_like_not_linked(self):
+        not_opted_in = self.reply(await self.challenge(ELSEWHERE))
+        self.db.delete_user(OPPONENT)
+        self.assertEqual(self.reply(await self.challenge(ELSEWHERE)), not_opted_in)
+        self.ogs.challenge_player.assert_not_awaited()
+
+    async def test_available_opts_in_without_linking_again(self):
+        await self.run_command(self.cog.available, OPPONENT, ELSEWHERE)
+        self.assertEqual(self.available(), [True, True])
+        await self.challenge(ELSEWHERE)
         self.ogs.challenge_player.assert_awaited_once()
 
     async def test_one_server_only(self):
+        self.db.opt_in(OPPONENT, ELSEWHERE)
         await self.run_command(self.cog.unavailable, OPPONENT, HERE)
         self.assertEqual(self.available(), [False, True])
-        self.assertTrue(self.db.is_available(CHALLENGER, HERE))
+        self.assertTrue(self.db.get_availability(CHALLENGER, HERE))
 
-        await self.run_command(self.cog.available, OPPONENT, HERE)
-        self.assertEqual(self.available(), [True, True])
-
-    async def test_server_setting_wins_over_everywhere(self):
+    async def test_everywhere_then_one_exception(self):
+        self.db.opt_in(OPPONENT, ELSEWHERE)
         await self.run_command(self.cog.unavailable, OPPONENT, HERE, everywhere=True)
         self.assertEqual(self.available(), [False, False])
         await self.run_command(self.cog.available, OPPONENT, HERE)
         self.assertEqual(self.available(), [True, False])
+        await self.run_command(self.cog.available, OPPONENT, HERE, everywhere=True)
+        self.assertEqual(self.available(), [True, True])
 
-    async def test_everywhere_clears_server_settings(self):
-        await self.run_command(self.cog.available, OPPONENT, HERE)
+    async def test_everywhere_never_opts_in_on_other_servers(self):
+        await self.run_command(self.cog.available, OPPONENT, HERE, everywhere=True)
+        self.assertEqual(self.available(), [True, None])
         await self.run_command(self.cog.unavailable, OPPONENT, ELSEWHERE, everywhere=True)
-        self.assertEqual(self.available(), [False, False])
+        self.assertEqual(self.available(), [False, None])
 
     async def test_blocked_challenge_never_reaches_ogs(self):
         await self.run_command(self.cog.unavailable, OPPONENT, HERE)
@@ -77,8 +93,9 @@ class AvailabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("isn't taking challenges on this server", self.reply(interaction))
         self.ogs.challenge_player.assert_not_awaited()
 
-        # It didn't start the cooldown, so a challenge elsewhere goes straight through.
-        await self.challenge(ELSEWHERE)
+        # It didn't start the cooldown, so the next challenge goes straight through.
+        await self.run_command(self.cog.available, OPPONENT, HERE)
+        await self.challenge(HERE)
         self.ogs.challenge_player.assert_awaited_once()
 
     async def test_unavailable_players_can_still_challenge(self):
@@ -86,26 +103,28 @@ class AvailabilityTests(unittest.IsolatedAsyncioTestCase):
         await self.challenge(HERE)
         self.ogs.challenge_player.assert_awaited_once()
 
+    async def test_needs_a_link(self):
+        self.db.delete_user(OPPONENT)
+        interaction = await self.run_command(self.cog.available, OPPONENT, HERE)
+        self.assertIn("/ogs link", self.reply(interaction))
+        self.assertEqual(self.available(), [None, None])
+
     async def test_direct_message_needs_everywhere(self):
         interaction = await self.run_command(self.cog.unavailable, OPPONENT, None)
         self.assertIn("everywhere", self.reply(interaction))
-        self.assertEqual(self.available(), [True, True])
+        self.assertEqual(self.available(), [True, None])
         await self.run_command(self.cog.unavailable, OPPONENT, None, everywhere=True)
-        self.assertEqual(self.available(), [False, False])
+        self.assertEqual(self.available(), [False, None])
 
     async def test_status(self):
         await self.run_command(self.cog.unavailable, OPPONENT, HERE)
-        text = self.reply(await self.run_command(self.cog.status, OPPONENT, HERE))
-        self.assertIn("**unavailable** on this server, and available on", text)
-        text = self.reply(await self.run_command(self.cog.status, OPPONENT, None))
-        self.assertIn("you're available unless", text)
-
-    def test_unlinking_deletes_settings(self):
-        self.db.set_availability(OPPONENT, EVERYWHERE, False)
-        self.db.set_availability(CHALLENGER, HERE, False)
-        self.db.delete_account(OPPONENT)
-        self.assertEqual(self.available(), [True, True])
-        self.assertFalse(self.db.is_available(CHALLENGER, HERE))
+        for guild_id, expected in (
+            (HERE, "**unavailable**"),
+            (ELSEWHERE, "haven't opted in"),
+            (None, "Run this on a server"),
+        ):
+            text = self.reply(await self.run_command(self.cog.status, OPPONENT, guild_id))
+            self.assertIn(expected, text)
 
 
 if __name__ == "__main__":

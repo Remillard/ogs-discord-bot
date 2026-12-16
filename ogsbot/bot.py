@@ -28,7 +28,7 @@ class OGSBot(commands.Bot):
         cfg = self.config
         self.http_session = aiohttp.ClientSession(headers={"User-Agent": "discord-ogs-bot"})
         cipher = TokenCipher(cfg.token_encryption_key)
-        self.db = Database(cfg.database_path, cipher)
+        self.db = Database(cfg.database_path, cipher, cfg.guild_id)
         log.info("Token encryption is %s", "on" if cipher.enabled else "off")
         self.ogs = OGSClient(
             self.http_session,

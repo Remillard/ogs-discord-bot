@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 import sqlite3
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Tuple
 
 from .ogs import TokenSet
 from .settings import GamePrefs
 from .token_cipher import TokenCipher
+
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -39,17 +42,10 @@ CREATE TABLE IF NOT EXISTS challenges (
     channel_id    INTEGER,
     created_at    REAL NOT NULL
 );
-CREATE TABLE IF NOT EXISTS availability (
-    discord_id INTEGER NOT NULL,
-    guild_id   INTEGER NOT NULL,  -- EVERYWHERE (0) for the setting that covers all servers
-    available  INTEGER NOT NULL,
-    PRIMARY KEY (discord_id, guild_id)
-);
 """
 
-EVERYWHERE = 0  # not a possible Discord server ID
-DEFAULT_AVAILABLE = True
-
+# SCHEMA above is version 0 and never changes. Later changes go in _MIGRATIONS, so
+# new and existing databases go through the same steps.
 OAUTH_STATE_MAX_AGE = 15 * 60
 
 
@@ -70,10 +66,49 @@ class Challenge:
     challenger_id: int
     opponent_id: int
     channel_id: Optional[int]
+    guild_id: Optional[int]
+
+
+def _add_guilds(conn: sqlite3.Connection, home_guild_id: Optional[int]) -> None:
+    """Version 1: record Discord servers, and opt players in to challenges on each one.
+
+    Everything from before this belongs to home_guild_id, the only server there was.
+    """
+    # A row means the player opted in on that server; available is their current choice.
+    conn.execute(
+        """CREATE TABLE availability (
+            discord_id INTEGER NOT NULL,
+            guild_id   INTEGER NOT NULL,
+            available  INTEGER NOT NULL,
+            PRIMARY KEY (discord_id, guild_id)
+        )"""
+    )
+    conn.execute("ALTER TABLE oauth_states ADD COLUMN guild_id INTEGER")
+    conn.execute("ALTER TABLE challenges ADD COLUMN guild_id INTEGER")
+    if home_guild_id is not None:
+        conn.execute("UPDATE oauth_states SET guild_id = ?", (home_guild_id,))
+        conn.execute("UPDATE challenges SET guild_id = ?", (home_guild_id,))
+        conn.execute(
+            "INSERT INTO availability SELECT discord_id, ?, 1 FROM accounts", (home_guild_id,)
+        )
+    elif conn.execute("SELECT 1 FROM accounts").fetchone():
+        log.warning(
+            "DISCORD_GUILD_ID isn't set, so linked players can't be challenged "
+            "until they run /ogs available"
+        )
+
+
+# Each entry moves the database up one version (PRAGMA user_version). Only append.
+_MIGRATIONS = [_add_guilds]
 
 
 class Database:
-    def __init__(self, path: str, cipher: Optional[TokenCipher] = None) -> None:
+    def __init__(
+        self,
+        path: str,
+        cipher: Optional[TokenCipher] = None,
+        home_guild_id: Optional[int] = None,
+    ) -> None:
         self.cipher = cipher or TokenCipher()
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
@@ -82,10 +117,24 @@ class Database:
         self.conn.executescript(SCHEMA)
         self.conn.commit()
         try:
+            self._migrate(home_guild_id)
             self._prepare_tokens()
         except Exception:
             self.conn.close()
             raise
+
+    def _migrate(self, home_guild_id: Optional[int]) -> None:
+        """Bring the tables up to date. Each step is applied completely or not at all."""
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > len(_MIGRATIONS):
+            raise RuntimeError("The database was written by a newer version of the bot.")
+        for number, step in enumerate(_MIGRATIONS[version:], start=version + 1):
+            with self.conn:
+                # Python doesn't open a transaction for table changes by itself.
+                self.conn.execute("BEGIN")
+                step(self.conn, home_guild_id)
+                self.conn.execute(f"PRAGMA user_version = {number}")
+            log.info("Database updated to version %d", number)
 
     def _prepare_tokens(self) -> None:
         """Check that stored tokens are readable, and encrypt plain ones if encryption is on."""
@@ -146,38 +195,48 @@ class Database:
             fields[name] = self.cipher.decrypt(fields[name])
         return Account(**fields)
 
-    def delete_account(self, discord_id: int) -> bool:
-        """Delete a linked account and the person's availability settings."""
+    def delete_user(self, discord_id: int) -> None:
+        """Delete everything stored about a person, including challenges they're part of."""
         with self.conn:
-            self.conn.execute("DELETE FROM availability WHERE discord_id = ?", (discord_id,))
-            cur = self.conn.execute(
-                "DELETE FROM accounts WHERE discord_id = ?", (discord_id,)
+            for table in ("accounts", "availability", "prefs", "oauth_states"):
+                self.conn.execute(f"DELETE FROM {table} WHERE discord_id = ?", (discord_id,))
+            self.conn.execute(
+                "DELETE FROM challenges WHERE challenger_id = ? OR opponent_id = ?",
+                (discord_id, discord_id),
             )
-        return cur.rowcount > 0
 
-    # Availability for challenges
+    # Availability for challenges, per Discord server
 
-    def set_availability(self, discord_id: int, guild_id: int, available: bool) -> None:
-        """Set availability on one server, or on all of them with EVERYWHERE.
+    def opt_in(self, discord_id: int, guild_id: int) -> None:
+        """Make a player available on a server, opting them in if they weren't yet."""
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO availability (discord_id, guild_id, available)"
+                " VALUES (?, ?, 1)",
+                (discord_id, guild_id),
+            )
 
-        EVERYWHERE also clears the person's per-server settings, so the last command wins.
+    def set_availability(
+        self, discord_id: int, available: bool, guild_id: Optional[int] = None
+    ) -> None:
+        """Change one server, or all of them if guild_id is None.
+
+        Only affects servers where the player has opted in.
         """
         with self.conn:
-            if guild_id == EVERYWHERE:
-                self.conn.execute("DELETE FROM availability WHERE discord_id = ?", (discord_id,))
             self.conn.execute(
-                "INSERT OR REPLACE INTO availability VALUES (?, ?, ?)",
-                (discord_id, guild_id, available),
+                "UPDATE availability SET available = ?"
+                " WHERE discord_id = ? AND (? IS NULL OR guild_id = ?)",
+                (available, discord_id, guild_id, guild_id),
             )
 
-    def is_available(self, discord_id: int, guild_id: int) -> bool:
-        """Use the server's own setting, then the EVERYWHERE one, then the default."""
+    def get_availability(self, discord_id: int, guild_id: Optional[int]) -> Optional[bool]:
+        """Return whether a player is available on a server, or None if not opted in."""
         row = self.conn.execute(
-            "SELECT available FROM availability WHERE discord_id = ? AND guild_id IN (?, ?)"
-            " ORDER BY guild_id = ? LIMIT 1",
-            (discord_id, guild_id, EVERYWHERE, EVERYWHERE),
+            "SELECT available FROM availability WHERE discord_id = ? AND guild_id = ?",
+            (discord_id, guild_id),
         ).fetchone()
-        return bool(row["available"]) if row else DEFAULT_AVAILABLE
+        return bool(row["available"]) if row else None
 
     # Preferences
 
@@ -196,7 +255,7 @@ class Database:
 
     # OAuth state (ties a sign-in callback back to the Discord user)
 
-    def create_oauth_state(self, discord_id: int) -> str:
+    def create_oauth_state(self, discord_id: int, guild_id: Optional[int]) -> str:
         state = secrets.token_urlsafe(32)
         now = time.time()
         with self.conn:
@@ -205,41 +264,45 @@ class Database:
                 (now - OAUTH_STATE_MAX_AGE,),
             )
             self.conn.execute(
-                "INSERT INTO oauth_states VALUES (?, ?, ?)", (state, discord_id, now)
+                "INSERT INTO oauth_states (state, discord_id, created_at, guild_id)"
+                " VALUES (?, ?, ?, ?)",
+                (state, discord_id, now, guild_id),
             )
         return state
 
-    def consume_oauth_state(self, state: str) -> Optional[int]:
+    def consume_oauth_state(self, state: str) -> Optional[Tuple[int, Optional[int]]]:
         """Return the Discord user for a state and delete it, or None if unknown/expired."""
         with self.conn:
             row = self.conn.execute(
-                "SELECT discord_id, created_at FROM oauth_states WHERE state = ?",
+                "SELECT discord_id, guild_id, created_at FROM oauth_states WHERE state = ?",
                 (state,),
             ).fetchone()
             self.conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
         if not row or time.time() - row["created_at"] > OAUTH_STATE_MAX_AGE:
             return None
-        return int(row["discord_id"])
+        return row["discord_id"], row["guild_id"]
 
     # Challenges
 
     def record_challenge(self, challenge: Challenge) -> None:
         with self.conn:
             self.conn.execute(
-                "INSERT OR REPLACE INTO challenges VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO challenges (challenge_id, game_id, challenger_id,"
+                " opponent_id, channel_id, guild_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     challenge.challenge_id,
                     challenge.game_id,
                     challenge.challenger_id,
                     challenge.opponent_id,
                     challenge.channel_id,
+                    challenge.guild_id,
                     time.time(),
                 ),
             )
 
     def get_challenge(self, challenge_id: int) -> Optional[Challenge]:
         row = self.conn.execute(
-            "SELECT challenge_id, game_id, challenger_id, opponent_id, channel_id"
+            "SELECT challenge_id, game_id, challenger_id, opponent_id, channel_id, guild_id"
             " FROM challenges WHERE challenge_id = ?",
             (challenge_id,),
         ).fetchone()

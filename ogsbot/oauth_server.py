@@ -48,6 +48,7 @@ class PendingLink:
     """A finished OGS sign-in waiting for its owner to confirm the link."""
 
     discord_id: int
+    guild_id: Optional[int]  # the server /ogs link was run on, if any
     ogs_id: int
     ogs_username: str
     tokens: TokenSet
@@ -157,19 +158,21 @@ class OAuthServer:
         if not state or not code:
             return _page("Invalid request", "This page is only for OGS sign-in.", 400)
 
-        discord_id = self.db.consume_oauth_state(state)
-        if discord_id is None:
+        request_info = self.db.consume_oauth_state(state)
+        if request_info is None:
             return _page(
                 "This link has expired",
                 "Run /ogs link in Discord to get a fresh link.",
                 400,
             )
 
+        discord_id, guild_id = request_info
+
         try:
             discord_name = await self.describe_user(discord_id)
         except Exception:
             # Without the name, the person can't tell whose account this is.
-            log.exception("Could not look up Discord user %s", discord_id)
+            log.exception("Could not look up a Discord user")
             return _page(
                 "Something went wrong",
                 "Discord didn't respond. Run /ogs link in Discord to try again.",
@@ -180,7 +183,7 @@ class OAuthServer:
             tokens = await self.ogs.exchange_code(code)
             me = await self.ogs.me(tokens.access_token)
         except OGSError:
-            log.exception("OGS sign-in failed for Discord user %s", discord_id)
+            log.exception("OGS sign-in failed")
             return _page(
                 "Something went wrong",
                 "OGS sign-in failed. Run /ogs link in Discord to try again.",
@@ -191,7 +194,7 @@ class OAuthServer:
         self._drop_expired()
         token = secrets.token_urlsafe(32)
         self._pending[token] = PendingLink(
-            discord_id, int(me["id"]), username, tokens, time.time() + CONFIRM_MAX_AGE
+            discord_id, guild_id, int(me["id"]), username, tokens, time.time() + CONFIRM_MAX_AGE
         )
         return _confirm_page(discord_name, username, token)
 
@@ -213,14 +216,19 @@ class OAuthServer:
             return _page("Linking cancelled", "Nothing was linked. You can close this tab.")
 
         discord_id, username = pending.discord_id, pending.ogs_username
+        first_link = self.db.get_account(discord_id) is None
         self.db.save_account(discord_id, pending.ogs_id, username, pending.tokens)
-        log.info("Linked Discord user %s to OGS player %s", discord_id, username)
+        # Signing in again must not change who can challenge them.
+        if first_link and pending.guild_id is not None:
+            self.db.opt_in(discord_id, pending.guild_id)
+        # No names or IDs in the log: /ogs unlink couldn't remove them.
+        log.info("Linked an account")
 
         if self.on_linked:
             try:
                 await self.on_linked(discord_id, username)
             except Exception:
-                log.exception("Could not notify Discord user %s", discord_id)
+                log.exception("Could not notify a user that they were linked")
 
         return _page(
             "Account linked",

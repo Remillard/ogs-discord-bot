@@ -22,10 +22,10 @@ bot only sets them up.
 | Command | What it does |
 |---|---|
 | `/ogs link` | Sign in to OGS and link your account (private reply) |
-| `/ogs unlink` | Remove your linked account |
+| `/ogs unlink` | Unlink, and delete everything saved about you |
 | `/ogs status` | Show your linked account, default game and availability |
-| `/ogs available [everywhere]` | Let people challenge you (the default) |
-| `/ogs unavailable [everywhere]` | Stop people challenging you |
+| `/ogs available [everywhere]` | Let people on this server challenge you |
+| `/ogs unavailable [everywhere]` | Stop people on this server challenging you |
 | `/ogs prefs [options]` | Show or change your default game |
 | `/ogs challenge @player [options]` | Challenge a linked player |
 
@@ -101,8 +101,10 @@ and contacts OGS only if all of these pass:
 
 - you picked yourself or a bot: "Pick another player to challenge."
 - you haven't linked: "Link your OGS account first with `/ogs link`."
-- the opponent hasn't linked: "NAME hasn't linked an OGS account yet. Ask
-  them to run `/ogs link`." The opponent is not notified.
+- the opponent hasn't linked, or hasn't opted in on this server: "NAME can't be
+  challenged on this server yet. They need to run `/ogs link`, or `/ogs
+  available` here if they've already linked." It's the same reply for both, so it
+  doesn't reveal a link made on another server. The opponent is not notified.
 - the opponent is unavailable: "NAME isn't taking challenges on this server
   right now."
 - your OGS sign-in expired and couldn't be renewed: asks you to run
@@ -112,11 +114,25 @@ and contacts OGS only if all of these pass:
   it with `CHALLENGE_COOLDOWN` in `ogsbot/settings.py`. A challenge that OGS
   rejects doesn't count, and a bot restart clears it.
 
-**Availability.** `/ogs available` and `/ogs unavailable` apply to the server
-they're run on, or to all servers with `everywhere`. A server's own setting wins
-over the everywhere one, but setting `everywhere` clears the per-server settings,
-so the last command always takes effect. Being unavailable only blocks new
-incoming challenges through the bot. Unlinking deletes these settings.
+**Availability.** One link works on every server, but a player can only be
+challenged where they've opted in: the server where they first ran `/ogs link`,
+and any other where they run `/ogs available`. `/ogs unavailable` turns
+challenges off again on a server. With `everywhere`, both commands also change the
+other servers where the player has opted in, but never opt them in on new ones.
+Being unavailable only blocks new incoming challenges through the bot.
+
+**Unlinking.** `/ogs unlink` deletes everything stored under the person's Discord
+ID: their OGS account and tokens, default game, availability, unfinished sign-ins
+and all challenges they're part of. It also asks OGS to revoke the bot's access.
+Open challenges stay open on OGS, but their Cancel / decline button stops working
+for both players. Messages already in Discord stay. To switch OGS accounts and
+keep the other settings, run `/ogs link` again instead.
+
+**Database updates.** The bot updates its SQLite tables at startup
+(`_MIGRATIONS` in `ogsbot/db.py`). Copy the database file first if you may want to
+go back, since older versions can't use an updated one. When updating from a
+version without per-server opt-in, keep `DISCORD_GUILD_ID` set for the first
+start: players who are already linked are opted in on that server.
 
 **Confirming a link.** After signing in to OGS, a page shows the OGS and Discord
 accounts and asks for a click before anything is saved. That way, someone who

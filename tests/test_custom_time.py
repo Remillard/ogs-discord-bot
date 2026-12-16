@@ -105,6 +105,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.db.close)
         for discord_id in (1, 2):
             self.db.save_account(discord_id, discord_id, "p", TokenSet("a", "r", 9e12))
+            self.db.opt_in(discord_id, 100)
         self.ogs = mock.Mock(challenge_player=mock.AsyncMock(return_value={}))
         self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs))
         self.interaction = mock.Mock(guild_id=100, user=mock.Mock(id=1, mention="<@1>", display_name="One"))

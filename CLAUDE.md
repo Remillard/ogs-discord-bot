@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-15)
 
-- First version written. 79 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 90 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. No
@@ -20,18 +20,18 @@ and the API research, so work can resume without redoing it.
 
 ## Next steps
 
-1. Review and deploy the `docs-page` branch (`web/index.html`). It needs one new
-   nginx rule in the `nigiri.cc` site, above `location / { return 404; }`:
-   `location = / { root /opt/ogsbot/web; try_files /index.html =404; }`
-   Custom times are deployed and saved by `/ogs prefs`, but none has been sent to
-   OGS yet, so check that it accepts one.
+1. Deploy `main`. Copy the database first: this start updates its tables, and
+   older code can't use it afterwards. Check that `DISCORD_GUILD_ID` is set in the
+   host's `.env`, since already linked players are opted in on that server. Add
+   the nginx rule for `/status` (see Design decisions). Log entries from before
+   this version contain Discord IDs and OGS names; decide whether to clear them.
+   `/ogs prefs` saves custom times, but none has been sent to OGS yet, so check
+   that it accepts one.
 2. Check the log after someone linked for over a day sends or closes a
    challenge: that will be the first sign-in renewal against the real OGS.
 3. Accept a challenge sent from Discord. Does the game start with the right
    size, rules and time control? Is the opponent notified on OGS without a
    reload? Then try Cancel / decline from both sides.
-
-Per-server opt-in (below) can wait while the bot is on only one server.
 
 ## Hosting (set up 2026-12-15)
 
@@ -93,10 +93,19 @@ bot is stopped.
   connected to Discord or not). A 502 from nginx means the bot isn't running.
   Needs one nginx rule in the `nigiri.cc` site, not added yet:
   `location = /status { proxy_pass http://127.0.0.1:8080; }`
-- Availability (`/ogs available`, `/ogs unavailable`): default available. Lookup
-  is server setting, then everywhere (`guild_id` 0), then `DEFAULT_AVAILABLE`.
-  Setting `everywhere` clears the per-server rows, so the last command wins.
-  Named to avoid "open" (open challenges idea) and "close" (cancel / decline).
+- Availability (`/ogs available`, `/ogs unavailable`), decided by the user
+  2026-12-16: one OGS link per person, but opt-in per server. The first link opts
+  in on the server where `/ogs link` was run; elsewhere the player runs
+  `/ogs available`, without linking again. A row in `availability` means opted in.
+  Signing in again never changes it, and `everywhere` only changes servers already
+  opted in to. Not opted in gives the same reply as not linked. Named to avoid
+  "open" (open challenges idea) and "close" (cancel / decline).
+- `/ogs unlink` deletes everything stored under the Discord ID (user's decision),
+  including challenges, so the button on open ones stops working for both players.
+  A test checks every table. Don't log Discord IDs or OGS names, since unlinking
+  can't remove them. To switch OGS accounts and keep prefs, run `/ogs link` again.
+- Table changes go in `_MIGRATIONS` (`ogsbot/db.py`), tracked by
+  `PRAGMA user_version`. `SCHEMA` is version 0 and stays as it is.
 - Default game: 19x19, Japanese, live, unranked, color automatic, even game.
 - Single process: discord.py bot plus an aiohttp web server for
   `/oauth/callback`; SQLite storage (`ogsbot/db.py`).
@@ -158,43 +167,12 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   decline (seen 2026-12-15). Earlier, it showed an empty 19x19 board for a 9x9
   challenge (the stored game was 9x9).
 
-## To discuss: what `/ogs unlink` removes
-
-Bring this up when work resumes. The user thinks unlinking should remove
-everything about the person, not just the bot's access. Today it deletes their
-`accounts` and `availability` rows and revokes both tokens. Still left:
-
-- `prefs`: their default game and saved custom time.
-- `challenges`: Discord IDs of both players. Deleting a row stops the Cancel /
-  decline button on that message, for the other player too, so decide what
-  happens to challenges that are still open.
-- `oauth_states`: an unfinished sign-in, until someone next runs `/ogs link`
-  after it expires.
-- The system log, which records Discord IDs and OGS names when linking.
-- Challenge messages already posted in Discord.
-
-Also decide whether someone who only wants to switch OGS accounts should lose
-their prefs. Update the data section of `web/index.html` to match.
-
 ## TODO for hosting
 
 - Keep `TOKEN_ENCRYPTION_KEY` out of database backups (none are set up yet).
 
 ## TODO before running on more than one Discord server
 
-Links and prefs are keyed by Discord user ID only, so today a link works on
-every server the bot is in.
-
-- **Per-server opt-in (decided by the user, for privacy).** Keep one OGS
-  sign-in per person, but on each server a player can't be challenged and
-  their OGS username isn't shown until they opt in there. Needs a table keyed
-  by (discord_id, guild_id).
-  Suggested details, not decided: running `/ogs link` on a server counts as
-  opting in there; challenging someone who hasn't opted in gives the same
-  reply as for someone who hasn't linked, so it doesn't reveal a link.
-  The `availability` table is already keyed this way. Plan: when a second server
-  is added, change its default from available to "not opted in", with the same
-  reply as not linked; `/ogs link` or `/ogs available` there opts in.
 - **Optional:** a different OGS account on one server, as an override that
   falls back to the main link (suggested by Claude, not decided).
 - Leave `DISCORD_GUILD_ID` blank so commands register globally, and clear the
@@ -205,7 +183,7 @@ every server the bot is in.
   Suggested by Claude, not decided: an "Add to Discord" link to Discord's own
   install page. Needs the app set to public in the Discord developer portal and
   global commands (above). Discord installs bots per server, not per channel,
-  and the person needs Manage Server there. Do the per-server opt-in first.
+  and the person needs Manage Server there. The per-server opt-in is done.
 
 ## Ideas not yet built
 
@@ -229,8 +207,8 @@ games underway, the latter just as links. Sketch from Claude, not decided:
   after acceptance. Check each with `GET /api/v1/games/{id}` (no sign-in
   needed). First confirm what `started` and `ended` look like on accepted and
   finished games, and what a game declined on OGS returns.
-- The table has `channel_id` but no server ID; add one so each server lists only
-  its own games. Finished games need removing or marking.
+- The table has `guild_id`, so each server can list only its own games. Finished
+  games need removing or marking.
 - Only covers games sent through the bot.
 - Persistent board (suggested by the same player, via an LLM; sound, not
   decided): one message per server, edited in place, with its channel and

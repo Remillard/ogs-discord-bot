@@ -38,6 +38,7 @@ class ChallengeCommandTests(unittest.IsolatedAsyncioTestCase):
             self.db.save_account(
                 discord_id, discord_id * 10, f"p{discord_id}", TokenSet("a", "r", 9e12)
             )
+            self.db.opt_in(discord_id, 100)
         self.ogs = mock.Mock()
         self.ogs.challenge_player = mock.AsyncMock(return_value={"challenge": 5, "game": 9})
         self.ogs.game_url.return_value = "https://example.test/game/9"

@@ -39,7 +39,7 @@ class LinkConfirmationTests(unittest.IsolatedAsyncioTestCase):
 
     async def sign_in(self):
         """Go through the callback and return (response, page text, confirm token)."""
-        state = self.db.create_oauth_state(1)
+        state = self.db.create_oauth_state(1, 100)
         resp = await self.client.get(CALLBACK_PATH, params={"state": state, "code": "c"})
         text = await resp.text()
         match = re.search(r"name='token' value='([^']+)'", text)
@@ -73,6 +73,27 @@ class LinkConfirmationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual((await self.press(token, "confirm")).status, 400)
         self.on_linked.assert_awaited_once()
+
+    async def test_first_link_opts_in_on_that_server_only(self):
+        with self.assertLogs("ogsbot.oauth_server", "INFO") as logs:
+            _, _, token = await self.sign_in()
+            await self.press(token, "confirm")
+        self.assertIs(self.db.get_availability(1, 100), True)
+        self.assertIsNone(self.db.get_availability(1, 200))
+        self.assertNotIn("player", "\n".join(logs.output))
+
+    async def test_linking_again_keeps_availability(self):
+        self.db.save_account(1, 42, "player", TokenSet("old", "old", 0))
+        _, _, token = await self.sign_in()
+        await self.press(token, "confirm")
+        self.assertEqual(self.db.get_account(1).access_token, "access")
+        self.assertIsNone(self.db.get_availability(1, 100))
+
+        self.db.opt_in(1, 100)
+        self.db.set_availability(1, False, 100)
+        _, _, token = await self.sign_in()
+        await self.press(token, "confirm")
+        self.assertIs(self.db.get_availability(1, 100), False)
 
     async def test_cancel_links_nothing_and_revokes(self):
         _, _, token = await self.sign_in()
