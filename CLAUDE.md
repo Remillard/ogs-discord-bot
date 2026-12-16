@@ -3,41 +3,80 @@
 User-facing docs are in README.md. This file holds project state, decisions
 and the API research, so work can resume without redoing it.
 
-## Status (as of 2026-12-12)
+## Status (as of 2026-12-15)
 
-- First version written. 18 unit tests pass (`.venv/bin/python -m unittest`);
-  all five slash commands register with discord.py 2.7.1.
+- First version written. 23 unit tests pass (`.venv/bin/python -m unittest`),
+  on the Mac and on the host.
+- **Hosted at nigiri.cc, currently stopped** (see Hosting). Everything on the
+  host is set up; the service is not enabled at boot yet.
+- **Waiting on the Discord invite.** On the first start the Discord token was
+  accepted, but registering the commands failed with `403 Missing Access`
+  (50001): the bot isn't in the server that `DISCORD_GUILD_ID` names, lacks the
+  `applications.commands` scope there, or the ID is wrong. No slash command has
+  been tried in Discord yet.
 - **OGS side tested for real on 2026-12-12** with `scripts/try_challenge.py`:
   sign-in, player lookup, direct challenge and cancel all work, with no code
   changes needed. The opponent's side has not been seen yet (see next steps).
-- **Never run against Discord yet.** `.env` has the OGS credentials; the
-  Discord token and server ID are still to be added.
-- On GitHub: `git@github.com:Remillard/ogs-discord-bot.git`, branch `main`
-  (SHA-1 object format). MIT license.
+- On GitHub (public, so keep private details out of this file):
+  `git@github.com:Remillard/ogs-discord-bot.git`, branch `main` (SHA-1 object
+  format). MIT license.
 - The venv is Python 3.14.11 (Homebrew `python@3.14`). Code also works on 3.9+.
 
-## Next steps (the user does 1-3; they need accounts and secrets)
+## Next steps
 
-1. Create a personal Discord test server and the Discord application. Put
-   `DISCORD_TOKEN` and `DISCORD_GUILD_ID` in `.env`, invite the bot (scopes
-   `bot` and `applications.commands`, Send Messages permission), run
-   `.venv/bin/python -m ogsbot`, and try `/ogs link`, `status` and `prefs`.
-2. Two-account OGS test (second computer or a private browser window), using
+1. The user is asking the admin of their Go community server for permission to
+   add the bot. They chose this over a private test server first, to get user
+   feedback quickly. Adding needs Manage Server, so the admin may need the
+   invite link (Public Bot must be on):
+   `https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot+applications.commands&permissions=2048`
+2. Claude recommended doing "TODO before opening the bot to a wider server"
+   (link confirmation page, challenge cooldown) before the bot joins. The user
+   hasn't decided; raise it when work resumes.
+3. Once the bot is in the server: check `DISCORD_GUILD_ID` in the host's
+   `.env`, start the service, and try `/ogs link`, `status` and `prefs`. Check
+   that `https://nigiri.cc/oauth/callback` is registered as a redirect URI on
+   the OGS application (not confirmed). Then `sudo systemctl enable ogsbot`.
+4. Two-account OGS test (second computer or a private browser window), using
    `scripts/try_challenge.py challenge NAME` without `--cancel`. Check: is the
    opponent notified, and only after a reload? Can they accept, and does the
    game start as 9x9 with the right rules and time control? What does the
    game link show before they accept? On the first try the opponent didn't
    see the challenge, possibly because they weren't signed in.
-3. Hosting: the user has a Google Cloud machine that serves web images. Plan:
-   separate non-root user, systemd, `.env` and database readable only by that
-   user, `WEB_HOST=127.0.0.1`, existing web server forwards only
-   `/oauth/callback` over HTTPS. Need from the user: OS, web server, whether
-   it has a domain with HTTPS. Until then (or with a tunnel), only people on
-   the bot's own machine can link, so `/ogs challenge` can't be fully tested.
-4. Ask the admin of the user's Go community server to add the bot (the user
-   isn't an admin there; adding needs Manage Server, so send an invite link;
-   Public Bot must be on). Do the TODO lists below first; per-server opt-in
-   can wait if the bot leaves the test server or a separate test bot is used.
+
+Per-server opt-in (below) can wait while the bot is on only one server.
+
+## Hosting (set up 2026-12-15)
+
+A small Google Cloud VM running Ubuntu 24.04, Python 3.12 and nginx 1.24. The
+user prefers to take server changes one step at a time, with each explained.
+
+- **Code:** `/opt/ogsbot`, a clone of `main` over HTTPS, with `.venv` inside.
+  Owned by root, so the bot can't change its own code.
+- **User:** `ogsbot`, a system account with no login shell. Its home,
+  `/var/lib/ogsbot` (mode 700), holds `ogsbot.sqlite3`.
+- **Settings:** `/opt/ogsbot/.env`, `root:ogsbot` mode 640. Differs from the
+  Mac's: `OGS_REDIRECT_URI=https://nigiri.cc/oauth/callback`,
+  `DATABASE_PATH=/var/lib/ogsbot/ogsbot.sqlite3`, `TOKEN_ENCRYPTION_KEY` set.
+- **Service:** `/etc/systemd/system/ogsbot.service`. Runs
+  `.venv/bin/python -B -m ogsbot`, restarts 30 s after a failure, stops with
+  SIGINT, and can write only to `/var/lib/ogsbot` and a private temp folder.
+- **DNS:** Cloudflare, proxied `A` record for `nigiri.cc`; no `www`. SSL mode
+  should be Full (strict); not confirmed.
+- **Certificate:** Cloudflare origin certificate in `/etc/ssl/nigiri.cc/`
+  (root only). Only Cloudflare trusts it, so the proxy must stay on.
+- **nginx:** `sites-available/nigiri.cc` forwards only `/oauth/callback` to
+  `127.0.0.1:8080`, with access logging off because the URL carries the OAuth
+  code; everything else is 404. `sites-available/catchall` refuses the bare IP
+  and unknown hostnames. Both are linked from `sites-enabled`.
+
+Tested from outside: `/` gives 404, and `/oauth/callback` gives 502 while the
+bot is stopped.
+
+- Logs: `sudo journalctl -u ogsbot -n 50 --no-pager`
+- Update: `sudo git -C /opt/ogsbot pull`, then
+  `sudo /opt/ogsbot/.venv/bin/pip install -r /opt/ogsbot/requirements.txt` if
+  requirements changed, then `sudo systemctl restart ogsbot`.
+- Don't run the bot on the Mac with the same Discord token while this one runs.
 
 ## Design decisions
 
@@ -52,9 +91,10 @@ and the API research, so work can resume without redoing it.
 - Default game: 19x19, Japanese, live, unranked, color automatic, even game.
 - Single process: discord.py bot plus an aiohttp web server for
   `/oauth/callback`; SQLite storage (`ogsbot/db.py`).
-- Token encryption (`ogsbot/token_cipher.py`, Fernet) is built but off while
-  debugging, as the user asked. Setting `TOKEN_ENCRYPTION_KEY` turns it on and
-  encrypts existing tokens at the next start.
+- Token encryption (`ogsbot/token_cipher.py`, Fernet) is on when
+  `TOKEN_ENCRYPTION_KEY` is set, and encrypts existing tokens at the next start.
+  The host has a key; it was left off locally while debugging, as the user
+  asked.
 - Opponent is not notified when a challenge fails because they haven't
   linked (an offered option: post a public nudge instead).
 
@@ -97,10 +137,9 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   9x9 challenge (the stored game was 9x9). The bot's "Open on OGS" button goes
   there, so consider removing or redirecting it.
 
-## TODO before hosting
+## TODO for hosting
 
-- Set `TOKEN_ENCRYPTION_KEY` in the host's `.env`; keep the key out of database
-  backups.
+- Keep `TOKEN_ENCRYPTION_KEY` out of database backups (none are set up yet).
 - `/ogs unlink` revokes only the access token; revoke the refresh token too.
 
 ## TODO before opening the bot to a wider server
