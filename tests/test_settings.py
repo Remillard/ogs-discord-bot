@@ -5,8 +5,8 @@ from ogsbot.settings import (
     GamePrefs,
     build_challenge,
     describe_time_control,
-    format_duration,
 )
+from ogsbot.time_control import format_duration
 
 
 class GamePrefsTests(unittest.TestCase):

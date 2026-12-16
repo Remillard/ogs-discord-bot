@@ -10,6 +10,14 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields, replace
 from typing import Any, Dict, Optional, Tuple
 
+from .time_control import (
+    EXAMPLES,
+    custom_time_text,
+    describe_params,
+    game_speed,
+    parse_custom_time,
+)
+
 # Seconds each player must wait between challenges.
 CHALLENGE_COOLDOWN = 30
 
@@ -61,10 +69,17 @@ TIME_CONTROLS: Dict[str, Dict[str, Any]] = {
 }
 
 
+# The time_control value that means "use custom_time instead of a preset".
+CUSTOM = "custom"
+
+
 @dataclass(frozen=True)
 class GamePrefs:
     size: int = 19
     rules: str = "japanese"
+    # Kept even while a preset is selected, so it can be picked again later.
+    # Comes before time_control because from_dict() loads the fields in order.
+    custom_time: str = ""
     time_control: str = "live"
     ranked: bool = False
     color: str = "automatic"
@@ -75,8 +90,15 @@ class GamePrefs:
             raise ValueError(f"Board size must be one of {BOARD_SIZES}")
         if self.rules not in RULES:
             raise ValueError(f"Rules must be one of {RULES}")
-        if self.time_control not in TIME_CONTROLS:
-            raise ValueError(f"Time control must be one of {tuple(TIME_CONTROLS)}")
+        if self.custom_time:
+            parse_custom_time(self.custom_time)
+        if self.time_control == CUSTOM:
+            if not self.custom_time:
+                raise ValueError(
+                    f"You don't have a custom time saved. Fill in `custom_time`, like {EXAMPLES}."
+                )
+        elif self.time_control not in TIME_CONTROLS:
+            raise ValueError(f"Time control must be one of {(*TIME_CONTROLS, CUSTOM)}")
         if self.color not in COLORS:
             raise ValueError(f"Color must be one of {COLORS}")
         if self.handicap not in HANDICAPS:
@@ -98,19 +120,41 @@ class GamePrefs:
         prefs = cls()
         if not data:
             return prefs
-        known = {f.name for f in fields(cls)}
-        for key, value in data.items():
-            if key not in known:
+        for field in fields(cls):
+            if field.name not in data:
                 continue
             try:
-                prefs = prefs.with_overrides(**{key: value})
+                prefs = prefs.with_overrides(**{field.name: data[field.name]})
             except (TypeError, ValueError):
                 continue
         return prefs
 
 
-def build_time_control(name: str, pause_on_weekends: bool = False) -> Dict[str, Any]:
-    params = dict(TIME_CONTROLS[name])
+def time_overrides(time_control: Optional[str], custom_time: Optional[str]) -> Dict[str, Any]:
+    """Combine the two time options of a command. Typing a custom time selects Custom."""
+    if custom_time is None:
+        return {"time_control": time_control}
+    if time_control not in (None, CUSTOM):
+        raise ValueError(
+            "You picked a preset and typed a custom time. Use one or the other."
+        )
+    return {
+        "time_control": CUSTOM,
+        "custom_time": custom_time_text(parse_custom_time(custom_time)),
+    }
+
+
+def time_params(prefs: GamePrefs) -> Dict[str, Any]:
+    """Return the preset or custom time control these prefs select."""
+    if prefs.time_control != CUSTOM:
+        return dict(TIME_CONTROLS[prefs.time_control])
+    params = parse_custom_time(prefs.custom_time)
+    params["speed"] = game_speed(params, prefs.size)
+    return params
+
+
+def build_time_control(prefs: GamePrefs, pause_on_weekends: bool = False) -> Dict[str, Any]:
+    params = time_params(prefs)
     params["pause_on_weekends"] = pause_on_weekends
     # The OGS backend still expects a copy of the system named `time_control`.
     params["time_control"] = params["system"]
@@ -120,7 +164,7 @@ def build_time_control(name: str, pause_on_weekends: bool = False) -> Dict[str, 
 def build_challenge(prefs: GamePrefs, name: str) -> Dict[str, Any]:
     """Build the JSON body for POST /api/v1/players/{id}/challenge."""
     prefs.validate()
-    time_control = build_time_control(prefs.time_control)
+    time_control = build_time_control(prefs)
     game: Dict[str, Any] = {
         "name": name[:60],
         "rules": prefs.rules,
@@ -146,46 +190,24 @@ def build_challenge(prefs: GamePrefs, name: str) -> Dict[str, Any]:
     }
 
 
-def format_duration(seconds: int) -> str:
-    parts = []
-    for unit, size in (("d", 86400), ("h", 3600), ("m", 60), ("s", 1)):
-        if seconds >= size:
-            amount, seconds = divmod(seconds, size)
-            parts.append(f"{amount}{unit}")
-    return "".join(parts) or "0s"
-
-
 def describe_time_control(name: str) -> str:
-    p = TIME_CONTROLS[name]
-    system = p["system"]
-    if system == "byoyomi":
-        return (
-            f"byo-yomi {format_duration(p['main_time'])}"
-            f" + {p['periods']}×{format_duration(p['period_time'])}"
-        )
-    if system == "fischer":
-        return (
-            f"Fischer {format_duration(p['initial_time'])}"
-            f" + {format_duration(p['time_increment'])}/move"
-            f", max {format_duration(p['max_time'])}"
-        )
-    if system == "canadian":
-        return (
-            f"Canadian {format_duration(p['main_time'])}"
-            f" + {p['stones_per_period']} stones/{format_duration(p['period_time'])}"
-        )
-    if system == "simple":
-        return f"simple {format_duration(p['per_move'])}/move"
-    if system == "absolute":
-        return f"absolute {format_duration(p['total_time'])}"
-    return system
+    return describe_params(TIME_CONTROLS[name])
 
 
 def describe_prefs(prefs: GamePrefs) -> str:
     handicap = "automatic handicap" if prefs.handicap == "auto" else "even game"
     return (
         f"{prefs.size}×{prefs.size}, {RULE_LABELS[prefs.rules]} rules, "
-        f"{prefs.time_control} ({describe_time_control(prefs.time_control)}), "
+        f"{prefs.time_control} ({describe_params(time_params(prefs))}), "
         f"{'ranked' if prefs.ranked else 'unranked'}, {handicap}, "
         f"challenger color: {prefs.color}"
     )
+
+
+def describe_defaults(prefs: GamePrefs) -> str:
+    """Describe someone's saved prefs, including a custom time that isn't in use."""
+    text = describe_prefs(prefs)
+    if prefs.custom_time and prefs.time_control != CUSTOM:
+        saved = describe_params(parse_custom_time(prefs.custom_time))
+        text += f"\nSaved custom time: {saved}"
+    return text

@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-15)
 
-- First version written. 52 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 65 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. No
@@ -20,8 +20,9 @@ and the API research, so work can resume without redoing it.
 
 ## Next steps
 
-1. Pull and restart on the host to pick up the request log fix. Everything
-   before it is deployed, and the service starts at boot.
+1. Review and deploy the `custom-time-controls` branch, along with the request
+   log fix already on `main`. No custom time has been sent to OGS yet, so check
+   that it accepts one. Everything earlier is deployed.
 2. Check the log after someone linked for over a day sends or closes a
    challenge: that will be the first sign-in renewal against the real OGS.
 3. Accept a challenge sent from Discord. Does the game start with the right
@@ -77,6 +78,11 @@ bot is stopped.
   `/ogs challenge`. "Scoring system" is the rule set (Japanese, Chinese, ...).
 - Time controls are named presets in `ogsbot/settings.py` `TIME_CONTROLS`
   (blitz, rapid, live, correspondence; seconds). Values were picked by Claude.
+- Custom times (`ogsbot/time_control.py`): the user wanted the preset menu kept,
+  with a typed custom option that persists. One saved per person, stored in
+  normalized form. Typing one selects Custom. Expect changes from user feedback.
+- The default Fischer cap (double the main time) was picked by Claude. The speed
+  label follows OGS's `classifyGameSpeed`, which never gives "rapid".
 - Default game: 19x19, Japanese, live, unranked, color automatic, even game.
 - Single process: discord.py bot plus an aiohttp web server for
   `/oauth/callback`; SQLite storage (`ogsbot/db.py`).
@@ -161,8 +167,8 @@ every server the bot is in.
 
 ## Ideas not yet built
 
-Post game results to the channel; `/ogs cancel` command; custom time
-controls; challenging OGS players who aren't on the Discord server;
+Post game results to the channel; `/ogs cancel` command; named
+custom times; challenging OGS players who aren't on the Discord server;
 autocomplete for OGS usernames.
 
 ## Future: tournament mode (not now)

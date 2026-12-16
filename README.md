@@ -30,6 +30,21 @@ bot only sets them up.
 Time control presets live in `ogsbot/settings.py` (`TIME_CONTROLS`):
 blitz, rapid, live and correspondence. Times are in seconds.
 
+For anything else, type it in `custom_time`, with a unit (d, h, m or s) on
+every time:
+
+| Type | For |
+|---|---|
+| `30m+10s` | Fischer: 30 minutes, plus 10 seconds per move |
+| `30m+10s max 45m` | The same, with the clock capped at 45 minutes |
+| `20m+5x30s` | Byo-yomi: 20 minutes, then 5 periods of 30 seconds |
+| `20m+10m/25` | Canadian: 20 minutes, then 25 stones per 10 minutes |
+
+Without a `max`, Fischer time is capped at double the main time, since OGS needs
+a cap. A custom time set in `/ogs prefs` is saved and becomes your default. It
+stays saved if you switch to a preset, and choosing **Custom** brings it back.
+One typed in `/ogs challenge` is for that game only.
+
 ## Setup
 
 ### 1. Discord application
@@ -147,5 +162,5 @@ GitHub). Things to confirm with the test script:
 
 - Post the result in the channel when a game ends.
 - A `/ogs cancel` command, for when the challenge message is hard to find.
-- Custom time controls instead of presets.
+- Several named custom time controls per player.
 - Challenging OGS players who aren't on the Discord server.

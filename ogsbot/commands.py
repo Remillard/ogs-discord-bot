@@ -21,12 +21,15 @@ from .settings import (
     BOARD_SIZES,
     CHALLENGE_COOLDOWN,
     COLORS,
+    CUSTOM,
     RULE_LABELS,
     TIME_CONTROLS,
     GamePrefs,
     build_challenge,
+    describe_defaults,
     describe_prefs,
     describe_time_control,
+    time_overrides,
 )
 
 if TYPE_CHECKING:
@@ -55,6 +58,9 @@ TIME_CHOICES = [
     app_commands.Choice(name=f"{key.title()}: {describe_time_control(key)}", value=key)
     for key in TIME_CONTROLS
 ]
+TIME_CHOICES.append(
+    app_commands.Choice(name="Custom: your saved time, or fill in custom_time", value=CUSTOM)
+)
 COLOR_CHOICES = [app_commands.Choice(name=c.title(), value=c) for c in COLORS]
 HANDICAP_CHOICES = [
     app_commands.Choice(name="Even game", value="none"),
@@ -64,7 +70,8 @@ HANDICAP_CHOICES = [
 GAME_OPTION_DESCRIPTIONS = {
     "size": "Board size",
     "rules": "Rule set (decides how the game is scored)",
-    "time_control": "Time control preset",
+    "time_control": "Time control",
+    "custom_time": "Your own time control, like 30m+10s, 20m+5x30s or 20m+10m/25",
     "ranked": "Whether the game counts toward ratings",
     "color": "Your stone color",
     "handicap": "Even game or automatic handicap",
@@ -205,7 +212,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         linked = f"Linked to OGS player **{account.ogs_username}**." if account else "No OGS account linked yet. Run `/ogs link`."
         prefs = self.db.get_prefs(interaction.user.id)
         await interaction.response.send_message(
-            f"{linked}\nYour default game: {describe_prefs(prefs)}", ephemeral=True
+            f"{linked}\nYour default game: {describe_defaults(prefs)}", ephemeral=True
         )
 
     @app_commands.command(name="prefs", description="Set your default game settings")
@@ -216,6 +223,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         size: Optional[app_commands.Choice[int]] = None,
         rules: Optional[app_commands.Choice[str]] = None,
         time_control: Optional[app_commands.Choice[str]] = None,
+        custom_time: Optional[str] = None,
         ranked: Optional[bool] = None,
         color: Optional[app_commands.Choice[str]] = None,
         handicap: Optional[app_commands.Choice[str]] = None,
@@ -224,7 +232,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         updated = current.with_overrides(
             size=_value(size),
             rules=_value(rules),
-            time_control=_value(time_control),
+            **time_overrides(_value(time_control), custom_time),
             ranked=ranked,
             color=_value(color),
             handicap=_value(handicap),
@@ -235,7 +243,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         else:
             heading = "Your default game:"
         await interaction.response.send_message(
-            f"{heading} {describe_prefs(updated)}", ephemeral=True
+            f"{heading} {describe_defaults(updated)}", ephemeral=True
         )
 
     @app_commands.command(name="challenge", description="Challenge another player to a game on OGS")
@@ -248,6 +256,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         size: Optional[app_commands.Choice[int]] = None,
         rules: Optional[app_commands.Choice[str]] = None,
         time_control: Optional[app_commands.Choice[str]] = None,
+        custom_time: Optional[str] = None,
         ranked: Optional[bool] = None,
         color: Optional[app_commands.Choice[str]] = None,
         handicap: Optional[app_commands.Choice[str]] = None,
@@ -276,7 +285,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         prefs = self.db.get_prefs(user.id).with_overrides(
             size=_value(size),
             rules=_value(rules),
-            time_control=_value(time_control),
+            **time_overrides(_value(time_control), custom_time),
             ranked=ranked,
             color=_value(color),
             handicap=_value(handicap),
