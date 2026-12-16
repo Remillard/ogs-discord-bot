@@ -150,6 +150,24 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   decline (seen 2026-12-15). Earlier, it showed an empty 19x19 board for a 9x9
   challenge (the stored game was 9x9).
 
+## To discuss: what `/ogs unlink` removes
+
+Bring this up when work resumes. The user thinks unlinking should remove
+everything about the person, not just the bot's access. Today it deletes their
+`accounts` row and revokes both tokens. Still left:
+
+- `prefs`: their default game and saved custom time.
+- `challenges`: Discord IDs of both players. Deleting a row stops the Cancel /
+  decline button on that message, for the other player too, so decide what
+  happens to challenges that are still open.
+- `oauth_states`: an unfinished sign-in, until someone next runs `/ogs link`
+  after it expires.
+- The system log, which records Discord IDs and OGS names when linking.
+- Challenge messages already posted in Discord.
+
+Also decide whether someone who only wants to switch OGS accounts should lose
+their prefs. Update the data section of `web/index.html` to match.
+
 ## TODO for hosting
 
 - Keep `TOKEN_ENCRYPTION_KEY` out of database backups (none are set up yet).
