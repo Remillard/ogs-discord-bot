@@ -40,10 +40,10 @@ REFRESH_MARGIN = 29 * 24 * 3600
 
 
 class CloseResult(enum.Enum):
-    """How cancelling or declining went. For the failures, the value is the reply."""
+    """How cancelling or declining went. Except for CLOSED, the value is the reply."""
 
     CLOSED = "closed"
-    GONE = "gone"  # already accepted, declined or cancelled on OGS
+    GONE = "This challenge is no longer open on OGS."  # accepted, declined or cancelled
     NOT_LINKED = "Your OGS account is no longer linked, so use OGS to close this challenge."
     NEEDS_RELINK = "Your OGS sign-in has expired. Run `/ogs link` again, or use OGS instead."
     FAILED = "OGS couldn't close the challenge. Try again, or use OGS instead."
@@ -91,47 +91,47 @@ class NeedsRelink(Exception):
     pass
 
 
-class ChallengeView(discord.ui.View):
-    def __init__(
-        self,
-        cog: "OGSCog",
-        challenge_id: int,
-        challenger_id: int,
-        opponent_id: int,
-        game_url: Optional[str],
-    ) -> None:
-        super().__init__(timeout=24 * 3600)
-        self.cog = cog
-        self.challenge_id = challenge_id
-        self.challenger_id = challenger_id
-        self.opponent_id = opponent_id
-        if game_url:
-            self.add_item(discord.ui.Button(label="Open on OGS", url=game_url))
+class CloseButton(
+    discord.ui.DynamicItem[discord.ui.Button], template=r"ogs:close:(?P<challenge_id>[0-9]+)"
+):
+    """The Cancel / decline button.
 
-    @discord.ui.button(label="Cancel / decline", style=discord.ButtonStyle.danger)
-    async def cancel(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ) -> None:
-        user = interaction.user
-        if user.id not in (self.challenger_id, self.opponent_id):
-            await interaction.response.send_message(
-                "Only the two players can cancel or decline this challenge.", ephemeral=True
+    The challenge ID is part of the button itself, and the rest comes from the
+    database, so buttons keep working after the bot restarts. The bot registers
+    this class at startup (add_dynamic_items in bot.py).
+    """
+
+    def __init__(self, challenge_id: int, disabled: bool = False) -> None:
+        super().__init__(
+            discord.ui.Button(
+                label="Cancel / decline",
+                style=discord.ButtonStyle.danger,
+                custom_id=f"ogs:close:{challenge_id}",
+                disabled=disabled,
             )
-            return
-        await interaction.response.defer()
-        result = await self.cog.close_challenge(user.id, self.challenge_id)
-        if result is CloseResult.CLOSED:
-            verb = "Cancelled" if user.id == self.challenger_id else "Declined"
-            note = f"{verb} by {user.display_name}."
-        elif result is CloseResult.GONE:
-            note = "This challenge is no longer open on OGS."
-        else:
-            await interaction.followup.send(result.value, ephemeral=True)
-            return
-        button.disabled = True
-        await interaction.edit_original_response(
-            content=f"{interaction.message.content}\n**{note}**", view=self
         )
+        self.challenge_id = challenge_id
+
+    @classmethod
+    async def from_custom_id(
+        cls, interaction: discord.Interaction, item: discord.ui.Item, match: Any
+    ) -> "CloseButton":
+        return cls(int(match["challenge_id"]))
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        cog = interaction.client.get_cog(OGSCog.__cog_name__)
+        await cog.handle_close(interaction, self.challenge_id)
+
+
+def challenge_view(
+    challenge_id: int, game_url: Optional[str], closed: bool = False
+) -> discord.ui.View:
+    """Build the buttons for a posted challenge."""
+    view = discord.ui.View(timeout=None)
+    view.add_item(CloseButton(challenge_id, disabled=closed))
+    if game_url:
+        view.add_item(discord.ui.Button(label="Open on OGS", url=game_url))
+    return view
 
 
 class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on online-go.com"):
@@ -191,12 +191,11 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         if not account:
             await interaction.response.send_message("You don't have an OGS account linked.", ephemeral=True)
             return
-        try:
-            await self.ogs.revoke(account.access_token)
-        except Exception:
-            log.warning("Could not revoke token for %s", interaction.user.id, exc_info=True)
+        # OGS may take longer than the 3 seconds Discord allows for a first reply.
+        await interaction.response.defer(ephemeral=True)
         self.db.delete_account(interaction.user.id)
-        await interaction.response.send_message(
+        await self.ogs.revoke_tokens(account.access_token, account.refresh_token)
+        await interaction.followup.send(
             f"Unlinked OGS player **{account.ogs_username}**.", ephemeral=True
         )
 
@@ -329,11 +328,39 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
             + "."
         )
         view = (
-            ChallengeView(self, challenge_id, user.id, opponent.id, game_url)
+            challenge_view(challenge_id, game_url)
             if challenge_id is not None
             else discord.utils.MISSING
         )
         await interaction.followup.send(text, view=view)
+
+    async def handle_close(self, interaction: discord.Interaction, challenge_id: int) -> None:
+        """Respond to a press of the Cancel / decline button."""
+        user = interaction.user
+        challenge = self.db.get_challenge(challenge_id)
+        if challenge is None:
+            await interaction.response.send_message(CloseResult.GONE.value, ephemeral=True)
+            return
+        if user.id not in (challenge.challenger_id, challenge.opponent_id):
+            await interaction.response.send_message(
+                "Only the two players can cancel or decline this challenge.", ephemeral=True
+            )
+            return
+        await interaction.response.defer()
+        result = await self.close_challenge(user.id, challenge_id)
+        if result is CloseResult.CLOSED:
+            verb = "Cancelled" if user.id == challenge.challenger_id else "Declined"
+            note = f"{verb} by {user.display_name}."
+        elif result is CloseResult.GONE:
+            note = result.value
+        else:
+            await interaction.followup.send(result.value, ephemeral=True)
+            return
+        game_url = self.ogs.game_url(challenge.game_id) if challenge.game_id else None
+        await interaction.edit_original_response(
+            content=f"{interaction.message.content}\n**{note}**",
+            view=challenge_view(challenge_id, game_url, closed=True),
+        )
 
     async def close_challenge(self, discord_id: int, challenge_id: int) -> CloseResult:
         """Cancel or decline a challenge, using the OGS account of whoever asked."""

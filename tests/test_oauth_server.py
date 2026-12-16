@@ -18,7 +18,7 @@ class LinkConfirmationTests(unittest.IsolatedAsyncioTestCase):
         self.ogs = mock.Mock()
         self.ogs.exchange_code = mock.AsyncMock(return_value=TokenSet("access", "refresh", 9e12))
         self.ogs.me = mock.AsyncMock(return_value={"id": 42, "username": "player"})
-        self.ogs.revoke = mock.AsyncMock()
+        self.ogs.revoke_tokens = mock.AsyncMock()
         self.describe_user = mock.AsyncMock(return_value="@someone")
         self.on_linked = mock.AsyncMock()
         server = OAuthServer(
@@ -62,9 +62,7 @@ class LinkConfirmationTests(unittest.IsolatedAsyncioTestCase):
         _, _, token = await self.sign_in()
         self.assertEqual((await self.press(token, "cancel")).status, 200)
         self.assertIsNone(self.db.get_account(1))
-        self.assertEqual(
-            [call.args[0] for call in self.ogs.revoke.await_args_list], ["access", "refresh"]
-        )
+        self.ogs.revoke_tokens.assert_awaited_once_with("access", "refresh")
         self.assertEqual((await self.press(token, "confirm")).status, 400)
         self.assertIsNone(self.db.get_account(1))
 

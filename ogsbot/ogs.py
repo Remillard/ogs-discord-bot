@@ -7,12 +7,15 @@ The REST paths match what the OGS web client calls.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlencode
 
 import aiohttp
+
+log = logging.getLogger(__name__)
 
 SCOPES = "read write"
 
@@ -99,6 +102,16 @@ class OGSClient:
             f"{self.base_url}/oauth2/revoke_token/", data={"token": token}, auth=auth
         ) as resp:
             await self._read(resp)
+
+    async def revoke_tokens(self, *tokens: str) -> None:
+        """Revoke each token. Failures are logged, and don't stop the others."""
+        for token in tokens:
+            if not token:
+                continue
+            try:
+                await self.revoke(token)
+            except Exception:
+                log.warning("Could not revoke an OGS token", exc_info=True)
 
     async def _token_request(self, data: Dict[str, str]) -> TokenSet:
         auth = aiohttp.BasicAuth(self.client_id, self.client_secret)

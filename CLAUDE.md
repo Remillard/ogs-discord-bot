@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-15)
 
-- First version written. 47 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 51 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. No
@@ -20,9 +20,10 @@ and the API research, so work can resume without redoing it.
 
 ## Next steps
 
-1. Review and deploy the `renew-sign-ins` branch. Renewal hasn't been tried
-   against OGS; the first real one happens when someone linked for over a day
-   sends or closes a challenge.
+1. Review and deploy the `renew-sign-ins` branch (sign-in renewal, challenge
+   buttons that survive a restart, unlink revokes both tokens). Renewal hasn't
+   been tried against OGS; the first real one happens when someone linked for
+   over a day sends or closes a challenge.
 2. Check that the service starts at boot (`systemctl is-enabled ogsbot`).
 3. Accept a challenge sent from Discord. Does the game start with the right
    size, rules and time control? Is the opponent notified on OGS without a
@@ -70,7 +71,9 @@ bot is stopped.
 - Challenges are sent from the challenger's account. The opponent must also
   link, so the bot knows their OGS player ID and can decline for them.
 - Either player can close a challenge from the Discord message (asked for by the
-  user), always through their own OGS account.
+  user), always through their own OGS account. The button carries the challenge
+  ID (`CloseButton`, a discord.py `DynamicItem`) and looks up the rest in the
+  database, so it survives restarts.
 - Per-user default game in `/ogs prefs`; any option can be overridden in
   `/ogs challenge`. "Scoring system" is the rule set (Japanese, Chinese, ...).
 - Time controls are named presets in `ogsbot/settings.py` `TIME_CONTROLS`
@@ -137,7 +140,6 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
 ## TODO for hosting
 
 - Keep `TOKEN_ENCRYPTION_KEY` out of database backups (none are set up yet).
-- `/ogs unlink` revokes only the access token; revoke the refresh token too.
 
 ## TODO before running on more than one Discord server
 
@@ -178,7 +180,7 @@ Suggested by Claude on 2026-12-14, not decided:
 - Reusable: OGS links, `TIME_CONTROLS`, game names, fixed colors, SQLite.
 - Needed first: token refresh and challenge sending moved out of `OGSCog` into
   a shared service; explicit handicap and komi in `build_challenge` (today only
-  even or OGS automatic); buttons that survive a restart; organizer permissions.
+  even or OGS automatic); organizer permissions.
 - Pairing engine as pure Python with no Discord or OGS calls, so it can be
   tested with simulated events (weighted matching, e.g. `networkx`).
 - Pairings start as an organizer-only draft, get edited, then are published.

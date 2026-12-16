@@ -8,7 +8,7 @@ import aiohttp
 import discord
 from discord.ext import commands
 
-from .commands import OGSCog
+from .commands import CloseButton, OGSCog
 from .config import Config
 from .db import Database
 from .oauth_server import OAuthServer
@@ -37,6 +37,7 @@ class OGSBot(commands.Bot):
             cfg.ogs_redirect_uri,
         )
         await self.add_cog(OGSCog(self))
+        self.add_dynamic_items(CloseButton)  # handles buttons posted before a restart
 
         self.oauth_server = OAuthServer(
             self.db,

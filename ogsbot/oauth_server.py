@@ -196,7 +196,9 @@ class OAuthServer:
                 400,
             )
         if form.get("action") != "confirm":
-            await self._revoke(pending.tokens)
+            await self.ogs.revoke_tokens(
+                pending.tokens.access_token, pending.tokens.refresh_token
+            )
             return _page("Linking cancelled", "Nothing was linked. You can close this tab.")
 
         discord_id, username = pending.discord_id, pending.ogs_username
@@ -214,12 +216,3 @@ class OAuthServer:
             f"Your Discord account is now linked to OGS player {username}. "
             "You can close this tab.",
         )
-
-    async def _revoke(self, tokens: TokenSet) -> None:
-        for token in (tokens.access_token, tokens.refresh_token):
-            if not token:
-                continue
-            try:
-                await self.ogs.revoke(token)
-            except Exception:
-                log.warning("Could not revoke a declined OGS sign-in", exc_info=True)

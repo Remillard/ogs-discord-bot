@@ -109,8 +109,8 @@ only if they press Cancel / decline.
 
 **The Cancel / decline button** on a posted challenge works for both players,
 each through their own OGS account, and updates the message to say what
-happened. It stops working after a day or when the bot restarts. The challenge
-can always be cancelled or declined on OGS.
+happened. It keeps working after the bot restarts. The message doesn't update by
+itself when a challenge is accepted or closed on OGS.
 
 ## Check the OGS API first
 
@@ -146,6 +146,6 @@ GitHub). Things to confirm with the test script:
 ## Ideas for later
 
 - Post the result in the channel when a game ends.
-- A `/ogs cancel` command (the Cancel / decline button stops working after a restart or a day).
+- A `/ogs cancel` command, for when the challenge message is hard to find.
 - Custom time controls instead of presets.
 - Challenging OGS players who aren't on the Discord server.
