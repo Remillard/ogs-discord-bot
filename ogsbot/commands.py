@@ -221,6 +221,13 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
     @app_commands.command(name="status", description="Show your linked OGS account and game preferences")
     async def status(self, interaction: discord.Interaction) -> None:
         account = self.db.get_account(interaction.user.id)
+        if not account and not self.db.has_prefs(interaction.user.id):
+            # Showing the standard game here would look like something saved about them.
+            await interaction.response.send_message(
+                "No OGS account linked, and no settings saved. Run `/ogs link` to get started.",
+                ephemeral=True,
+            )
+            return
         linked = f"Linked to OGS player **{account.ogs_username}**." if account else "No OGS account linked yet. Run `/ogs link`."
         prefs = self.db.get_prefs(interaction.user.id)
         lines = [linked]

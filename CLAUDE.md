@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-15)
 
-- First version written. 90 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 92 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. No

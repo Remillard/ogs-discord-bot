@@ -5,6 +5,7 @@ from unittest import mock
 from ogsbot.commands import OGSCog
 from ogsbot.db import Database
 from ogsbot.ogs import TokenSet
+from ogsbot.settings import GamePrefs
 
 CHALLENGER, OPPONENT = 1, 2
 HERE, ELSEWHERE = 100, 200
@@ -125,6 +126,20 @@ class AvailabilityTests(unittest.IsolatedAsyncioTestCase):
         ):
             text = self.reply(await self.run_command(self.cog.status, OPPONENT, guild_id))
             self.assertIn(expected, text)
+
+    async def test_status_after_unlinking_shows_nothing_saved(self):
+        self.db.save_prefs(OPPONENT, GamePrefs(size=9))
+        self.db.delete_user(OPPONENT)
+        text = self.reply(await self.run_command(self.cog.status, OPPONENT, HERE))
+        self.assertIn("no settings saved", text)
+        self.assertNotIn("default game", text)
+
+    async def test_status_shows_settings_saved_without_a_link(self):
+        self.db.delete_user(OPPONENT)
+        self.db.save_prefs(OPPONENT, GamePrefs(size=9))
+        text = self.reply(await self.run_command(self.cog.status, OPPONENT, HERE))
+        self.assertIn("No OGS account linked", text)
+        self.assertIn("9×9", text)
 
 
 if __name__ == "__main__":

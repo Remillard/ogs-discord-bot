@@ -246,6 +246,11 @@ class Database:
         ).fetchone()
         return GamePrefs.from_dict(json.loads(row["data"]) if row else None)
 
+    def has_prefs(self, discord_id: int) -> bool:
+        """Return whether a person has saved settings, rather than just the standard ones."""
+        row = self.conn.execute("SELECT 1 FROM prefs WHERE discord_id = ?", (discord_id,)).fetchone()
+        return row is not None
+
     def save_prefs(self, discord_id: int, prefs: GamePrefs) -> None:
         with self.conn:
             self.conn.execute(
