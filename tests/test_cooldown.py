@@ -45,7 +45,7 @@ class ChallengeCommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def challenge(self, opponent_id=2):
         """Run /ogs challenge as user 1 and return the fake interaction."""
-        interaction = mock.Mock(channel_id=3)
+        interaction = mock.Mock(guild_id=100, channel_id=3)
         interaction.user = mock.Mock(id=1, mention="<@1>", display_name="One")
         interaction.response.send_message = mock.AsyncMock()
         interaction.response.defer = mock.AsyncMock()

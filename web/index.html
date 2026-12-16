@@ -67,11 +67,22 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
   <tr><th>Command</th><th>What it does</th></tr>
   <tr><td><code>/ogs link</code></td><td>Connects your OGS account.</td></tr>
   <tr><td><code>/ogs unlink</code></td><td>Disconnects it.</td></tr>
-  <tr><td><code>/ogs status</code></td><td>Shows your linked account and default game.</td></tr>
+  <tr><td><code>/ogs status</code></td><td>Shows your linked account, default game, and whether you can be challenged.</td></tr>
+  <tr><td><code>/ogs available</code></td><td>Lets people on this server challenge you. This is how you start out.</td></tr>
+  <tr><td><code>/ogs unavailable</code></td><td>Stops people on this server from challenging you.</td></tr>
   <tr><td><code>/ogs prefs</code></td><td>Shows your default game, or changes the options you fill in.</td></tr>
-  <tr><td><code>/ogs challenge</code></td><td>Challenges someone on this Discord server. They need to have linked too.</td></tr>
+  <tr><td><code>/ogs challenge</code></td><td>Challenges someone on this Discord server. They need to have linked too, and be available.</td></tr>
 </table></div>
 <p>Only the challenge itself is posted for everyone to see. Replies to the other commands are private.</p>
+
+<h2 id="availability">Taking a break from challenges</h2>
+<p><code>/ogs unavailable</code> stops new challenges through the bot until you run <code>/ogs available</code>. Anyone who tries is told privately that you aren't taking challenges on that server.</p>
+<ul>
+  <li>Both commands apply to the server you run them on. Set <code>everywhere</code> to True to cover every server that uses this bot.</li>
+  <li><code>everywhere</code> replaces your per-server settings. To be available on just one server, run <code>/ogs unavailable</code> with <code>everywhere</code>, then <code>/ogs available</code> on that server.</li>
+  <li>You can still challenge others, and challenges you've already received stay open.</li>
+  <li>People can still challenge you directly on OGS.</li>
+</ul>
 
 <h2 id="options">Game options</h2>
 <p>Set these in <code>/ogs prefs</code> to change your defaults, or in <code>/ogs challenge</code> for one game. Anything you leave out of a challenge comes from your defaults.</p>
@@ -123,9 +134,9 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
 <ul>
   <li>You sign in on OGS itself, so the bot never sees your password.</li>
   <li>Linking lets the bot send, cancel and decline challenges from your OGS account when you ask it to. The permission OGS grants is broader than that, but this is all the bot uses it for.</li>
-  <li>It stores your Discord ID, your OGS name and ID, your OGS access (encrypted), your default game, and which challenges were sent through it.</li>
+  <li>It stores your Discord ID, your OGS name and ID, your OGS access (encrypted), your default game, your availability settings, and which challenges were sent through it.</li>
   <li>If you don't send, cancel or decline a challenge for 30 days, your sign-in runs out, and you'll need to run <code>/ogs link</code> again to send one. Others can still challenge you.</li>
-  <li><code>/ogs unlink</code> deletes your OGS details and asks OGS to end the bot's access. Your default game and past challenge records stay.</li>
+  <li><code>/ogs unlink</code> deletes your OGS details and availability settings, and asks OGS to end the bot's access. Your default game and past challenge records stay.</li>
 </ul>
 
 </main>

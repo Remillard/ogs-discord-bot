@@ -15,7 +15,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .cooldown import Cooldown
-from .db import Account, Challenge
+from .db import EVERYWHERE, Account, Challenge
 from .ogs import OGSError, parse_challenge_response
 from .settings import (
     BOARD_SIZES,
@@ -92,6 +92,10 @@ def game_options(func: Any) -> Any:
 
 def _value(choice: Optional[app_commands.Choice]) -> Any:
     return choice.value if choice is not None else None
+
+
+def _availability_word(available: bool) -> str:
+    return "available" if available else "unavailable"
 
 
 class NeedsRelink(Exception):
@@ -211,9 +215,51 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         account = self.db.get_account(interaction.user.id)
         linked = f"Linked to OGS player **{account.ogs_username}**." if account else "No OGS account linked yet. Run `/ogs link`."
         prefs = self.db.get_prefs(interaction.user.id)
+        everywhere = _availability_word(self.db.is_available(interaction.user.id, EVERYWHERE))
+        if interaction.guild_id is None:
+            availability = f"For challenges, you're {everywhere} unless a server has its own setting."
+        else:
+            here = _availability_word(self.db.is_available(interaction.user.id, interaction.guild_id))
+            availability = (
+                f"For challenges, you're **{here}** on this server, and {everywhere} on "
+                "servers without their own setting."
+            )
         await interaction.response.send_message(
-            f"{linked}\nYour default game: {describe_defaults(prefs)}", ephemeral=True
+            f"{linked}\n{availability}\nYour default game: {describe_defaults(prefs)}",
+            ephemeral=True,
         )
+
+    @app_commands.command(name="available", description="Let people challenge you on this server")
+    @app_commands.describe(everywhere="Apply to every server, replacing your per-server settings")
+    async def available(self, interaction: discord.Interaction, everywhere: bool = False) -> None:
+        await self._set_availability(interaction, True, everywhere)
+
+    @app_commands.command(name="unavailable", description="Stop people challenging you on this server")
+    @app_commands.describe(everywhere="Apply to every server, replacing your per-server settings")
+    async def unavailable(self, interaction: discord.Interaction, everywhere: bool = False) -> None:
+        await self._set_availability(interaction, False, everywhere)
+
+    async def _set_availability(
+        self, interaction: discord.Interaction, available: bool, everywhere: bool
+    ) -> None:
+        if interaction.guild_id is None and not everywhere:
+            await interaction.response.send_message(
+                "Run this on a server, or set `everywhere` to True.", ephemeral=True
+            )
+            return
+        guild_id = EVERYWHERE if everywhere else interaction.guild_id
+        self.db.set_availability(interaction.user.id, guild_id, available)
+        word = _availability_word(available)
+        if everywhere:
+            message = (
+                f"You're now **{word}** for challenges on every server with this bot, "
+                "including any it joins later. Your per-server settings were cleared."
+            )
+        else:
+            message = f"You're now **{word}** for challenges on this server."
+        if not available:
+            message += " You can still challenge others, and challenges already sent stay open."
+        await interaction.response.send_message(message, ephemeral=True)
 
     @app_commands.command(name="prefs", description="Set your default game settings")
     @game_options
@@ -278,6 +324,12 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
             await interaction.response.send_message(
                 f"{opponent.display_name} hasn't linked an OGS account yet. "
                 "Ask them to run `/ogs link`.",
+                ephemeral=True,
+            )
+            return
+        if not self.db.is_available(opponent.id, interaction.guild_id or EVERYWHERE):
+            await interaction.response.send_message(
+                f"{opponent.display_name} isn't taking challenges on this server right now.",
                 ephemeral=True,
             )
             return

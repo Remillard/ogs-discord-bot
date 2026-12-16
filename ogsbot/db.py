@@ -39,7 +39,16 @@ CREATE TABLE IF NOT EXISTS challenges (
     channel_id    INTEGER,
     created_at    REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS availability (
+    discord_id INTEGER NOT NULL,
+    guild_id   INTEGER NOT NULL,  -- EVERYWHERE (0) for the setting that covers all servers
+    available  INTEGER NOT NULL,
+    PRIMARY KEY (discord_id, guild_id)
+);
 """
+
+EVERYWHERE = 0  # not a possible Discord server ID
+DEFAULT_AVAILABLE = True
 
 OAUTH_STATE_MAX_AGE = 15 * 60
 
@@ -138,11 +147,37 @@ class Database:
         return Account(**fields)
 
     def delete_account(self, discord_id: int) -> bool:
+        """Delete a linked account and the person's availability settings."""
         with self.conn:
+            self.conn.execute("DELETE FROM availability WHERE discord_id = ?", (discord_id,))
             cur = self.conn.execute(
                 "DELETE FROM accounts WHERE discord_id = ?", (discord_id,)
             )
         return cur.rowcount > 0
+
+    # Availability for challenges
+
+    def set_availability(self, discord_id: int, guild_id: int, available: bool) -> None:
+        """Set availability on one server, or on all of them with EVERYWHERE.
+
+        EVERYWHERE also clears the person's per-server settings, so the last command wins.
+        """
+        with self.conn:
+            if guild_id == EVERYWHERE:
+                self.conn.execute("DELETE FROM availability WHERE discord_id = ?", (discord_id,))
+            self.conn.execute(
+                "INSERT OR REPLACE INTO availability VALUES (?, ?, ?)",
+                (discord_id, guild_id, available),
+            )
+
+    def is_available(self, discord_id: int, guild_id: int) -> bool:
+        """Use the server's own setting, then the EVERYWHERE one, then the default."""
+        row = self.conn.execute(
+            "SELECT available FROM availability WHERE discord_id = ? AND guild_id IN (?, ?)"
+            " ORDER BY guild_id = ? LIMIT 1",
+            (discord_id, guild_id, EVERYWHERE, EVERYWHERE),
+        ).fetchone()
+        return bool(row["available"]) if row else DEFAULT_AVAILABLE
 
     # Preferences
 

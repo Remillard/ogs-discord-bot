@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-15)
 
-- First version written. 68 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 77 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. No
@@ -89,6 +89,10 @@ bot is stopped.
   bot restarts. `tests/test_docs_page.py` fails if it misses a command, option or
   preset. It's titled OGS Discord Bot, because the bot's name can differ per
   Discord server.
+- Availability (`/ogs available`, `/ogs unavailable`): default available. Lookup
+  is server setting, then everywhere (`guild_id` 0), then `DEFAULT_AVAILABLE`.
+  Setting `everywhere` clears the per-server rows, so the last command wins.
+  Named to avoid "open" (open challenges idea) and "close" (cancel / decline).
 - Default game: 19x19, Japanese, live, unranked, color automatic, even game.
 - Single process: discord.py bot plus an aiohttp web server for
   `/oauth/callback`; SQLite storage (`ogsbot/db.py`).
@@ -154,7 +158,7 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
 
 Bring this up when work resumes. The user thinks unlinking should remove
 everything about the person, not just the bot's access. Today it deletes their
-`accounts` row and revokes both tokens. Still left:
+`accounts` and `availability` rows and revokes both tokens. Still left:
 
 - `prefs`: their default game and saved custom time.
 - `challenges`: Discord IDs of both players. Deleting a row stops the Cancel /
@@ -184,6 +188,9 @@ every server the bot is in.
   Suggested details, not decided: running `/ogs link` on a server counts as
   opting in there; challenging someone who hasn't opted in gives the same
   reply as for someone who hasn't linked, so it doesn't reveal a link.
+  The `availability` table is already keyed this way. Plan: when a second server
+  is added, change its default from available to "not opted in", with the same
+  reply as not linked; `/ogs link` or `/ogs available` there opts in.
 - **Optional:** a different OGS account on one server, as an override that
   falls back to the main link (suggested by Claude, not decided).
 - Leave `DISCORD_GUILD_ID` blank so commands register globally, and clear the

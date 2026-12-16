@@ -23,7 +23,9 @@ bot only sets them up.
 |---|---|
 | `/ogs link` | Sign in to OGS and link your account (private reply) |
 | `/ogs unlink` | Remove your linked account |
-| `/ogs status` | Show your linked account and default game |
+| `/ogs status` | Show your linked account, default game and availability |
+| `/ogs available [everywhere]` | Let people challenge you (the default) |
+| `/ogs unavailable [everywhere]` | Stop people challenging you |
 | `/ogs prefs [options]` | Show or change your default game |
 | `/ogs challenge @player [options]` | Challenge a linked player |
 
@@ -99,12 +101,20 @@ and contacts OGS only if all of these pass:
 - you haven't linked: "Link your OGS account first with `/ogs link`."
 - the opponent hasn't linked: "NAME hasn't linked an OGS account yet. Ask
   them to run `/ogs link`." The opponent is not notified.
+- the opponent is unavailable: "NAME isn't taking challenges on this server
+  right now."
 - your OGS sign-in expired and couldn't be renewed: asks you to run
   `/ogs link` again.
 
 - you sent a challenge less than 30 seconds ago: says how long to wait. Change
   it with `CHALLENGE_COOLDOWN` in `ogsbot/settings.py`. A challenge that OGS
   rejects doesn't count, and a bot restart clears it.
+
+**Availability.** `/ogs available` and `/ogs unavailable` apply to the server
+they're run on, or to all servers with `everywhere`. A server's own setting wins
+over the everywhere one, but setting `everywhere` clears the per-server settings,
+so the last command always takes effect. Being unavailable only blocks new
+incoming challenges through the bot. Unlinking deletes these settings.
 
 **Confirming a link.** After signing in to OGS, a page shows the OGS and Discord
 accounts and asks for a click before anything is saved. That way, someone who

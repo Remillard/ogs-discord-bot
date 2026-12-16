@@ -107,7 +107,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             self.db.save_account(discord_id, discord_id, "p", TokenSet("a", "r", 9e12))
         self.ogs = mock.Mock(challenge_player=mock.AsyncMock(return_value={}))
         self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs))
-        self.interaction = mock.Mock(user=mock.Mock(id=1, mention="<@1>", display_name="One"))
+        self.interaction = mock.Mock(guild_id=100, user=mock.Mock(id=1, mention="<@1>", display_name="One"))
         self.interaction.response.send_message = mock.AsyncMock()
         self.interaction.response.defer = mock.AsyncMock()
         self.interaction.followup.send = mock.AsyncMock()
