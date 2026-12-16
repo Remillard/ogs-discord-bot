@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="How to use OGS Discord Bot, which sets up Go games on online-go.com.">
+<title>OGS Discord Bot: how to use it</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23222'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fbf9f5; --text: #24211c; --muted: #675f52; --line: #ddd5c6;
+  --code: #f0eadd; --link: #8a4b08; --wood: #dcb36a; --grid: #6b4e1e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1a1815; --text: #ebe6dc; --muted: #aba293; --line: #3b362e;
+    --code: #2a2620; --link: #e9b262; --wood: #b98f4a; --grid: #4a3512;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1.05rem/1.6 system-ui, sans-serif; }
+header, main, footer { max-width: 46rem; margin: 0 auto; padding: 0 1.25rem; }
+header { display: flex; gap: 1.5rem; align-items: center; padding-top: 3rem; padding-bottom: 1rem; }
+header svg { width: 6.5rem; flex: none; border-radius: 4px; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0; }
+header p { margin: .4rem 0 0; color: var(--muted); }
+h2 { font-size: 1.4rem; line-height: 1.3; margin: 2.75rem 0 .5rem; }
+h3 { font-size: 1.05rem; margin: 1.75rem 0 .25rem; }
+a { color: var(--link); }
+code { background: var(--code); border-radius: 4px; padding: .1em .35em; font-size: .92em; overflow-wrap: anywhere; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; margin: .75rem 0; }
+th, td { text-align: left; vertical-align: top; padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--line); }
+th { font-size: .9rem; color: var(--muted); font-weight: 600; }
+td:first-child code { white-space: nowrap; }
+li { margin: .35rem 0; }
+footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(--muted); font-size: .92rem; border-top: 1px solid var(--line); }
+@media (max-width: 30rem) { header { padding-top: 1.75rem; gap: 1rem; } header svg { width: 4.5rem; } h1 { font-size: 1.6rem; } table { font-size: .9rem; } th, td { padding-right: .5rem; } }
+</style>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 100 100" role="img" aria-label="A white stone in atari">
+    <rect width="100" height="100" fill="var(--wood)"/>
+    <path d="M14 0V100M38 0V100M62 0V100M86 0V100M0 14H100M0 38H100M0 62H100M0 86H100" stroke="var(--grid)" stroke-width="1.2"/>
+    <g fill="#1c1c1c"><circle cx="38" cy="38" r="11.3"/><circle cx="14" cy="62" r="11.3"/><circle cx="38" cy="86" r="11.3"/></g>
+    <circle cx="38" cy="62" r="11.3" fill="#f7f5f0"/>
+  </svg>
+  <div>
+    <h1>OGS Discord Bot</h1>
+    <p>Sets up Go games on <a href="https://online-go.com">online-go.com</a> (OGS) from your Discord server.</p>
+  </div>
+</header>
+<main>
+
+<h2 id="start">Getting started</h2>
+<ol>
+  <li>Run <code>/ogs link</code> in Discord, sign in to OGS, and check that the page shows your own two accounts before you confirm.</li>
+  <li>Ask your opponent to do the same. Each person only needs to do this once.</li>
+  <li>Run <code>/ogs challenge</code> and pick your opponent. They accept on OGS, and you play there.</li>
+</ol>
+<p>Only open a sign-in link that you got from running <code>/ogs link</code> yourself.</p>
+
+<h2 id="commands">Commands</h2>
+<div class="scroll"><table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>/ogs link</code></td><td>Connects your OGS account.</td></tr>
+  <tr><td><code>/ogs unlink</code></td><td>Disconnects it.</td></tr>
+  <tr><td><code>/ogs status</code></td><td>Shows your linked account and default game.</td></tr>
+  <tr><td><code>/ogs prefs</code></td><td>Shows your default game, or changes the options you fill in.</td></tr>
+  <tr><td><code>/ogs challenge</code></td><td>Challenges someone on this Discord server. They need to have linked too.</td></tr>
+</table></div>
+<p>Only the challenge itself is posted for everyone to see. Replies to the other commands are private.</p>
+
+<h2 id="options">Game options</h2>
+<p>Set these in <code>/ogs prefs</code> to change your defaults, or in <code>/ogs challenge</code> for one game. Anything you leave out of a challenge comes from your defaults.</p>
+<div class="scroll"><table>
+  <tr><th>Option</th><th>Choices</th><th>Default</th></tr>
+  <tr><td><code>size</code></td><td>9×9, 13×13, 19×19</td><td>19×19</td></tr>
+  <tr><td><code>rules</code></td><td>Japanese, Chinese, AGA, Korean, New Zealand, Ing</td><td>Japanese</td></tr>
+  <tr><td><code>time_control</code></td><td>Blitz, Rapid, Live, Correspondence, Custom</td><td>Live</td></tr>
+  <tr><td><code>custom_time</code></td><td>Your own time control, <a href="#custom">typed in</a></td><td>None</td></tr>
+  <tr><td><code>ranked</code></td><td>True or False</td><td>False</td></tr>
+  <tr><td><code>color</code></td><td>Automatic, Random, Black, White (your color)</td><td>Automatic</td></tr>
+  <tr><td><code>handicap</code></td><td>Even game, or automatic by rank</td><td>Even game</td></tr>
+</table></div>
+<p><code>/ogs challenge</code> also has <code>opponent</code>, and <code>name</code> if you want to name the game on OGS.</p>
+
+<h2 id="time">Time controls</h2>
+<div class="scroll"><table>
+  <tr><th>Preset</th><th>Clock</th></tr>
+  <tr><td>Blitz</td><td>byo-yomi 30s + 5×5s</td></tr>
+  <tr><td>Rapid</td><td>byo-yomi 5m + 3×30s</td></tr>
+  <tr><td>Live</td><td>byo-yomi 20m + 5×30s</td></tr>
+  <tr><td>Correspondence</td><td>Fischer 3d + 1d/move, max 7d</td></tr>
+</table></div>
+
+<h3 id="custom">Custom times</h3>
+<p>Type one in <code>custom_time</code>. Give every time a unit: <code>d</code>, <code>h</code>, <code>m</code> or <code>s</code>.</p>
+<div class="scroll"><table>
+  <tr><th>Type</th><th>To get</th></tr>
+  <tr><td><code>30m+10s</code></td><td><strong>Fischer:</strong> 30 minutes, plus 10 seconds added per move</td></tr>
+  <tr><td><code>30m+10s max 45m</code></td><td>The same, but the clock never goes above 45 minutes</td></tr>
+  <tr><td><code>20m+5x30s</code></td><td><strong>Byo-yomi:</strong> 20 minutes, then 5 periods of 30 seconds</td></tr>
+  <tr><td><code>20m+10m/25</code></td><td><strong>Canadian:</strong> 20 minutes, then 25 stones every 10 minutes</td></tr>
+</table></div>
+<ul>
+  <li>Without a <code>max</code>, a Fischer clock is capped at double its main time.</li>
+  <li>A custom time you set in <code>/ogs prefs</code> is saved and becomes your default. If you switch to a preset later, choose <strong>Custom</strong> to bring it back.</li>
+  <li>One you type in <code>/ogs challenge</code> is for that game only.</li>
+</ul>
+
+<h2 id="challenges">After you send a challenge</h2>
+<ul>
+  <li><strong>Open on OGS</strong> takes your opponent to the game, where they can accept or decline.</li>
+  <li><strong>Cancel / decline</strong> closes the challenge. Either player can use it.</li>
+  <li>The Discord message doesn't change by itself if the challenge is accepted or closed on OGS.</li>
+  <li>There's a 30-second wait between challenges.</li>
+</ul>
+
+<h2 id="privacy">Your account and data</h2>
+<ul>
+  <li>You sign in on OGS itself, so the bot never sees your password.</li>
+  <li>Linking lets the bot send, cancel and decline challenges from your OGS account when you ask it to. The permission OGS grants is broader than that, but this is all the bot uses it for.</li>
+  <li>It stores your Discord ID, your OGS name and ID, your OGS access (encrypted), your default game, and which challenges were sent through it.</li>
+  <li>If you don't send, cancel or decline a challenge for 30 days, your sign-in runs out, and you'll need to run <code>/ogs link</code> again to send one. Others can still challenge you.</li>
+  <li><code>/ogs unlink</code> deletes your OGS details and asks OGS to end the bot's access. Your default game and past challenge records stay.</li>
+</ul>
+
+</main>
+<footer>
+  Not affiliated with OGS or Discord. The code is <a href="https://github.com/Remillard/ogs-discord-bot">on GitHub</a>.
+</footer>
+</body>
+</html>

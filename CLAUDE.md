@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-15)
 
-- First version written. 65 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 68 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. No
@@ -20,9 +20,11 @@ and the API research, so work can resume without redoing it.
 
 ## Next steps
 
-1. Review and deploy the `custom-time-controls` branch, along with the request
-   log fix already on `main`. No custom time has been sent to OGS yet, so check
-   that it accepts one. Everything earlier is deployed.
+1. Review and deploy the `docs-page` branch (`web/index.html`). It needs one new
+   nginx rule in the `nigiri.cc` site, above `location / { return 404; }`:
+   `location = / { root /opt/ogsbot/web; try_files /index.html =404; }`
+   Custom times are deployed and saved by `/ogs prefs`, but none has been sent to
+   OGS yet, so check that it accepts one.
 2. Check the log after someone linked for over a day sends or closes a
    challenge: that will be the first sign-in renewal against the real OGS.
 3. Accept a challenge sent from Discord. Does the game start with the right
@@ -83,6 +85,10 @@ bot is stopped.
   normalized form. Typing one selects Custom. Expect changes from user feedback.
 - The default Fischer cap (double the main time) was picked by Claude. The speed
   label follows OGS's `classifyGameSpeed`, which never gives "rapid".
+- The player help page is static and served by nginx, so it stays up while the
+  bot restarts. `tests/test_docs_page.py` fails if it misses a command, option or
+  preset. It's titled OGS Discord Bot, because the bot's name can differ per
+  Discord server.
 - Default game: 19x19, Japanese, live, unranked, color automatic, even game.
 - Single process: discord.py bot plus an aiohttp web server for
   `/oauth/callback`; SQLite storage (`ogsbot/db.py`).
