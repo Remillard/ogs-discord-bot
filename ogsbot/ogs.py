@@ -125,7 +125,8 @@ class OGSClient:
     ) -> Dict[str, Any]:
         return await self._api("POST", f"players/{int(player_id)}/challenge", token, body)
 
-    async def cancel_challenge(self, token: str, challenge_id: int) -> None:
+    async def close_challenge(self, token: str, challenge_id: int) -> None:
+        """Cancel a challenge the token's owner sent, or decline one they received."""
         await self._api("DELETE", f"me/challenges/{int(challenge_id)}", token)
 
     def game_url(self, game_id: int) -> str:

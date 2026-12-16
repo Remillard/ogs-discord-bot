@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import enum
 import logging
 import math
 import time
@@ -34,7 +35,16 @@ log = logging.getLogger(__name__)
 # Refresh an access token when it has less than this long left.
 REFRESH_MARGIN = 24 * 3600
 
-CANCELLED = "Challenge cancelled."
+
+class CloseResult(enum.Enum):
+    """How cancelling or declining went. For the failures, the value is the reply."""
+
+    CLOSED = "closed"
+    GONE = "gone"  # already accepted, declined or cancelled on OGS
+    NOT_LINKED = "Your OGS account is no longer linked, so use OGS to close this challenge."
+    NEEDS_RELINK = "Your OGS sign-in has expired. Run `/ogs link` again, or use OGS instead."
+    FAILED = "OGS couldn't close the challenge. Try again, or use OGS instead."
+
 
 SIZE_CHOICES = [app_commands.Choice(name=f"{s}×{s}", value=s) for s in BOARD_SIZES]
 RULES_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in RULE_LABELS.items()]
@@ -80,30 +90,45 @@ class NeedsRelink(Exception):
 
 class ChallengeView(discord.ui.View):
     def __init__(
-        self, cog: "OGSCog", challenge_id: int, challenger_id: int, game_url: Optional[str]
+        self,
+        cog: "OGSCog",
+        challenge_id: int,
+        challenger_id: int,
+        opponent_id: int,
+        game_url: Optional[str],
     ) -> None:
         super().__init__(timeout=24 * 3600)
         self.cog = cog
         self.challenge_id = challenge_id
         self.challenger_id = challenger_id
+        self.opponent_id = opponent_id
         if game_url:
             self.add_item(discord.ui.Button(label="Open on OGS", url=game_url))
 
-    @discord.ui.button(label="Cancel challenge", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Cancel / decline", style=discord.ButtonStyle.danger)
     async def cancel(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        if interaction.user.id != self.challenger_id:
+        user = interaction.user
+        if user.id not in (self.challenger_id, self.opponent_id):
             await interaction.response.send_message(
-                "Only the player who sent the challenge can cancel it.", ephemeral=True
+                "Only the two players can cancel or decline this challenge.", ephemeral=True
             )
             return
         await interaction.response.defer()
-        message = await self.cog.cancel_challenge(interaction.user.id, self.challenge_id)
-        if message == CANCELLED:
-            button.disabled = True
-            await interaction.edit_original_response(view=self)
-        await interaction.followup.send(message, ephemeral=True)
+        result = await self.cog.close_challenge(user.id, self.challenge_id)
+        if result is CloseResult.CLOSED:
+            verb = "Cancelled" if user.id == self.challenger_id else "Declined"
+            note = f"{verb} by {user.display_name}."
+        elif result is CloseResult.GONE:
+            note = "This challenge is no longer open on OGS."
+        else:
+            await interaction.followup.send(result.value, ephemeral=True)
+            return
+        button.disabled = True
+        await interaction.edit_original_response(
+            content=f"{interaction.message.content}\n**{note}**", view=self
+        )
 
 
 class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on online-go.com"):
@@ -289,25 +314,31 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
             + "."
         )
         view = (
-            ChallengeView(self, challenge_id, user.id, game_url)
+            ChallengeView(self, challenge_id, user.id, opponent.id, game_url)
             if challenge_id is not None
             else discord.utils.MISSING
         )
         await interaction.followup.send(text, view=view)
 
-    async def cancel_challenge(self, discord_id: int, challenge_id: int) -> str:
+    async def close_challenge(self, discord_id: int, challenge_id: int) -> CloseResult:
+        """Cancel or decline a challenge, using the OGS account of whoever asked."""
         account = self.db.get_account(discord_id)
         if not account:
-            return "Your OGS account is no longer linked, so I can't cancel it. Cancel it on OGS instead."
+            return CloseResult.NOT_LINKED
         try:
             token = await self.token_for(account)
-            await self.ogs.cancel_challenge(token, challenge_id)
+            await self.ogs.close_challenge(token, challenge_id)
         except NeedsRelink:
-            return "Your OGS sign-in has expired. Run `/ogs link` again, or cancel it on OGS."
+            return CloseResult.NEEDS_RELINK
         except OGSError as exc:
-            return f"OGS couldn't cancel the challenge ({exc.status}). It may already be accepted or gone."
+            if exc.status != 404:
+                log.warning("Closing challenge %s failed: %s", challenge_id, exc)
+                return CloseResult.FAILED
+            result = CloseResult.GONE
+        else:
+            result = CloseResult.CLOSED
         self.db.delete_challenge(challenge_id)
-        return CANCELLED
+        return result
 
     async def cog_app_command_error(
         self, interaction: discord.Interaction, error: app_commands.AppCommandError

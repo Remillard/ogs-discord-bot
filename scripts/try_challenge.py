@@ -91,7 +91,7 @@ async def challenge(ogs: OGSClient, args: argparse.Namespace) -> None:
         print(f"Game page: {ogs.game_url(game_id)}")
 
     if args.cancel and challenge_id:
-        await ogs.cancel_challenge(tokens.access_token, challenge_id)
+        await ogs.close_challenge(tokens.access_token, challenge_id)
         print("Challenge cancelled.")
 
 

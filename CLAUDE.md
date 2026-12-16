@@ -5,11 +5,11 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-15)
 
-- First version written. 37 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 42 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
-  2026-12-15** (see Hosting). `/ogs status` and `/ogs link` work for real, on
-  the version without the confirmation page. `/ogs challenge` hasn't been tried
-  in Discord.
+  2026-12-15** (see Hosting). `/ogs status`, `/ogs link` (three people) and
+  `/ogs challenge` work for real, on the version before the
+  `link-confirm-cooldown` branch. No challenge has been accepted yet.
 - **OGS side tested for real on 2026-12-12** with `scripts/try_challenge.py`:
   sign-in, player lookup, direct challenge and cancel all work, with no code
   changes needed. The opponent's side has not been seen yet (see next steps).
@@ -20,18 +20,14 @@ and the API research, so work can resume without redoing it.
 
 ## Next steps
 
-1. Review and deploy the `link-confirm-cooldown` branch (link confirmation page
-   and 30 s challenge cooldown) before announcing the bot. No nginx change is
-   needed: the confirm button posts to `/oauth/callback`.
+1. Review and deploy the `link-confirm-cooldown` branch (link confirmation
+   page, 30 s challenge cooldown, opponent can decline from Discord) before
+   announcing the bot. No nginx change is needed: the confirm button posts to
+   `/oauth/callback`.
 2. Check that the service starts at boot (`systemctl is-enabled ogsbot`).
-3. Have a second person link, then try `/ogs challenge` with them. Covers the
-   next item too if they accept.
-4. Two-account OGS test (second computer or a private browser window), using
-   `scripts/try_challenge.py challenge NAME` without `--cancel`. Check: is the
-   opponent notified, and only after a reload? Can they accept, and does the
-   game start as 9x9 with the right rules and time control? What does the
-   game link show before they accept? On the first try the opponent didn't
-   see the challenge, possibly because they weren't signed in.
+3. Accept a challenge sent from Discord. Does the game start with the right
+   size, rules and time control? Is the opponent notified on OGS without a
+   reload? Then try Cancel / decline from both sides.
 
 Per-server opt-in (below) can wait while the bot is on only one server.
 
@@ -73,7 +69,9 @@ bot is stopped.
 - **One step instead of "register username, then OAuth":** OGS sign-in returns
   the username (`GET /api/v1/me/`), so it's never typed and can't be spoofed.
 - Challenges are sent from the challenger's account. The opponent must also
-  link, but only so the bot knows their OGS player ID.
+  link, so the bot knows their OGS player ID and can decline for them.
+- Either player can close a challenge from the Discord message (asked for by the
+  user), always through their own OGS account.
 - Per-user default game in `/ogs prefs`; any option can be overridden in
   `/ogs challenge`. "Scoring system" is the rule set (Japanese, Chinese, ...).
 - Time controls are named presets in `ogsbot/settings.py` `TIME_CONTROLS`
@@ -120,17 +118,19 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   `game` (a bare id). The web client source also allows `uuid` and `game` as
   an object.
 - Cancel: `DELETE /api/v1/me/challenges/{id}` (works; the challenge then 404s).
+- Decline: the same DELETE with the opponent's token. Accept:
+  `POST /api/v1/me/challenges/{id}/accept` with body `{}`. Both from the web
+  client source (`Notifications.tsx`, `ChallengesList.tsx`); not tried here.
 - Pending challenges: `GET /api/v1/me/challenges` and `/me/challenges/{id}`
   (bearer token). `GET /api/v1/games/{id}` works before acceptance, without
   sign-in, with null players and `started`.
-- Not found: accept endpoint. `outcome`, `black_lost`, `white_lost` and
-  `ended` exist on the game object but haven't been seen for a finished game.
+- `outcome`, `black_lost`, `white_lost` and `ended` exist on the game object but haven't been seen for a finished game.
   The web client keeps challenges alive over its websocket
   (`challenge/keepalive`); a forum report says API-created challenges can
   linger until cancelled.
-- Before acceptance, the `/game/{id}` page showed an empty 19x19 board for a
-  9x9 challenge (the stored game was 9x9). The bot's "Open on OGS" button goes
-  there, so consider removing or redirecting it.
+- The `/game/{id}` link works for the signed-in opponent: it offers accept and
+  decline (seen 2026-12-15). Earlier, it showed an empty 19x19 board for a 9x9
+  challenge (the stored game was 9x9).
 
 ## TODO for hosting
 

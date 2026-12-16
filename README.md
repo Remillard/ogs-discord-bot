@@ -14,7 +14,7 @@ bot only sets them up.
    (which also decide scoring), time control, ranked, color and handicap.
 3. `/ogs challenge @someone` sends a challenge on OGS from you to them, using
    your preferences plus anything you override in the command. The bot posts
-   the challenge in the channel with a link and a Cancel button.
+   the challenge in the channel with a link and a Cancel / decline button.
 4. The other player accepts on OGS.
 
 ## Commands
@@ -101,13 +101,14 @@ command that needs it. If renewal fails, they're asked to link again.
 OGS tokens in its SQLite database, as plain text unless `TOKEN_ENCRYPTION_KEY`
 is set (see `.env.example`). Turn that on before hosting the bot for others.
 
-**Only the challenger's access is used.** Challenges are sent from the
-challenger's OGS account. The opponent's link only tells the bot their OGS
-player ID.
+**Whose access is used.** Challenges are sent from the challenger's OGS account.
+The opponent's link tells the bot their OGS player ID, and their access is used
+only if they press Cancel / decline.
 
-**The Cancel button** on a posted challenge works for the challenger only, and
-stops working after a day or when the bot restarts. The challenge can always
-be cancelled on OGS.
+**The Cancel / decline button** on a posted challenge works for both players,
+each through their own OGS account, and updates the message to say what
+happened. It stops working after a day or when the bot restarts. The challenge
+can always be cancelled or declined on OGS.
 
 ## Check the OGS API first
 
@@ -143,6 +144,6 @@ GitHub). Things to confirm with the test script:
 ## Ideas for later
 
 - Post the result in the channel when a game ends.
-- A `/ogs cancel` command (the Cancel button stops working after a restart or a day).
+- A `/ogs cancel` command (the Cancel / decline button stops working after a restart or a day).
 - Custom time controls instead of presets.
 - Challenging OGS players who aren't on the Discord server.
