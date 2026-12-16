@@ -20,12 +20,7 @@ and the API research, so work can resume without redoing it.
 
 ## Next steps
 
-1. Deploy `main`. Copy the database first: this start updates its tables, and
-   older code can't use it afterwards. Check that `DISCORD_GUILD_ID` is set in the
-   host's `.env`, since already linked players are opted in on that server. Add
-   the nginx rule for `/status` (see Design decisions). Log entries from before
-   this version contain Discord IDs and OGS names; decide whether to clear them.
-   `/ogs prefs` saves custom times, but none has been sent to OGS yet, so check
+1. `/ogs prefs` saves custom times, but none has been sent to OGS yet, so check
    that it accepts one.
 2. Check the log after someone linked for over a day sends or closes a
    challenge: that will be the first sign-in renewal against the real OGS.
@@ -91,7 +86,7 @@ bot is stopped.
   Discord server.
 - Online status: the help page fetches `/status` from the bot (`{"online": ...}`,
   connected to Discord or not). A 502 from nginx means the bot isn't running.
-  Needs one nginx rule in the `nigiri.cc` site, not added yet:
+  Uses one nginx rule in the `nigiri.cc` site (added 2026-12-16):
   `location = /status { proxy_pass http://127.0.0.1:8080; }`
 - Availability (`/ogs available`, `/ogs unavailable`), decided by the user
   2026-12-16: one OGS link per person, but opt-in per server. The first link opts
@@ -103,7 +98,8 @@ bot is stopped.
 - `/ogs unlink` deletes everything stored under the Discord ID (user's decision),
   including challenges, so the button on open ones stops working for both players.
   A test checks every table. Don't log Discord IDs or OGS names, since unlinking
-  can't remove them. To switch OGS accounts and keep prefs, run `/ogs link` again.
+  can't remove them. Entries from before 2026-12-16 have them and are left to
+  age out (user's decision). To switch OGS accounts and keep prefs, run `/ogs link` again.
 - Table changes go in `_MIGRATIONS` (`ogsbot/db.py`), tracked by
   `PRAGMA user_version`. `SCHEMA` is version 0 and stays as it is.
 - Default game: 19x19, Japanese, live, unranked, color automatic, even game.
