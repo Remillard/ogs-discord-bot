@@ -6,9 +6,10 @@ bot only sets them up.
 
 ## How it works
 
-1. Each player runs `/ogs link` once and signs in to OGS. That gives the bot
-   permission to send challenges from their account, and tells it their OGS
-   username, so nobody has to type it (or claim someone else's).
+1. Each player runs `/ogs link` once, signs in to OGS and confirms the link.
+   That gives the bot permission to send challenges from their account, and
+   tells it their OGS username, so nobody has to type it (or claim someone
+   else's).
 2. Players can set their usual game with `/ogs prefs`: board size, rules
    (which also decide scoring), time control, ranked, color and handicap.
 3. `/ogs challenge @someone` sends a challenge on OGS from you to them, using
@@ -82,6 +83,15 @@ and contacts OGS only if all of these pass:
   them to run `/ogs link`." The opponent is not notified.
 - your OGS sign-in expired and couldn't be renewed: asks you to run
   `/ogs link` again.
+
+- you sent a challenge less than 30 seconds ago: says how long to wait. Change
+  it with `CHALLENGE_COOLDOWN` in `ogsbot/settings.py`. A challenge that OGS
+  rejects doesn't count, and a bot restart clears it.
+
+**Confirming a link.** After signing in to OGS, a page shows the OGS and Discord
+accounts and asks for a click before anything is saved. That way, someone who
+opens another person's sign-in link can see whose Discord account it is for, and
+cancel. The page works for 10 minutes; a bot restart also ends it.
 
 **Sign-ins.** OGS access and refresh tokens last 30 days. The bot renews a
 player's access when it has less than a day left, the next time they use a

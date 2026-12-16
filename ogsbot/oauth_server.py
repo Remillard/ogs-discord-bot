@@ -1,31 +1,84 @@
-"""The small web server that receives the OGS sign-in redirect."""
+"""The small web server that receives the OGS sign-in redirect.
+
+Signing in doesn't link anything by itself. The callback shows which OGS and
+Discord accounts would be linked, and only a click on that page saves the link.
+Otherwise someone could send their own /ogs link URL to another person and get
+that person's OGS account linked to their Discord account.
+"""
 
 from __future__ import annotations
 
 import html
 import logging
-from typing import Awaitable, Callable, Optional
+import secrets
+import time
+from dataclasses import dataclass
+from typing import Awaitable, Callable, Dict, Optional
 
 from aiohttp import web
 
 from .db import Database
-from .ogs import OGSClient, OGSError
+from .ogs import OGSClient, OGSError, TokenSet
 
 log = logging.getLogger(__name__)
 
 CALLBACK_PATH = "/oauth/callback"
 
+# How long someone has to confirm after signing in.
+CONFIRM_MAX_AGE = 10 * 60
+
 LinkedCallback = Callable[[int, str], Awaitable[None]]
+DescribeUser = Callable[[int], Awaitable[str]]
+
+PAGE_HEADERS = {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    # No scripts, and no showing the page in a frame (which could disguise the button).
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+        "base-uri 'none'; frame-ancestors 'none'"
+    ),
+    "X-Frame-Options": "DENY",
+}
 
 
-def _page(title: str, message: str, status: int = 200) -> web.Response:
+@dataclass(frozen=True)
+class PendingLink:
+    """A finished OGS sign-in waiting for its owner to confirm the link."""
+
+    discord_id: int
+    ogs_id: int
+    ogs_username: str
+    tokens: TokenSet
+    expires_at: float
+
+
+def _page(title: str, message: str, status: int = 200, extra_html: str = "") -> web.Response:
+    """Build a page. title and message are escaped; extra_html is not."""
     body = (
         "<!DOCTYPE html><html><head><meta charset='utf-8'>"
         f"<title>{html.escape(title)}</title></head>"
         "<body style='font-family: sans-serif; max-width: 32em; margin: 4em auto'>"
-        f"<h1>{html.escape(title)}</h1><p>{html.escape(message)}</p></body></html>"
+        f"<h1>{html.escape(title)}</h1><p>{html.escape(message)}</p>{extra_html}</body></html>"
     )
-    return web.Response(text=body, content_type="text/html", status=status)
+    return web.Response(
+        text=body, content_type="text/html", status=status, headers=PAGE_HEADERS
+    )
+
+
+def _confirm_page(discord_name: str, ogs_username: str, token: str) -> web.Response:
+    form = (
+        f"<p>OGS account: <strong>{html.escape(ogs_username)}</strong><br>"
+        f"Discord account: <strong>{html.escape(discord_name)}</strong></p>"
+        "<p>If that isn't your Discord account, or someone else sent you this link, "
+        "choose Cancel. Linking lets that Discord user send challenges from your "
+        "OGS account.</p>"
+        f"<form method='post' action='{CALLBACK_PATH}'>"
+        f"<input type='hidden' name='token' value='{html.escape(token)}'>"
+        "<button name='action' value='confirm'>Link these accounts</button> "
+        "<button name='action' value='cancel'>Cancel</button></form>"
+    )
+    return _page("Link these accounts?", "Check that both accounts are yours.", extra_html=form)
 
 
 class OAuthServer:
@@ -35,20 +88,30 @@ class OAuthServer:
         ogs: OGSClient,
         host: str,
         port: int,
+        describe_user: DescribeUser,
         on_linked: Optional[LinkedCallback] = None,
     ) -> None:
         self.db = db
         self.ogs = ogs
         self.host = host
         self.port = port
+        self.describe_user = describe_user
         self.on_linked = on_linked
+        # In memory only, so unconfirmed tokens are never written to disk.
+        self._pending: Dict[str, PendingLink] = {}
         self._runner: Optional[web.AppRunner] = None
 
-    async def start(self) -> None:
+    def make_app(self) -> web.Application:
         app = web.Application()
         app.router.add_get("/", self.health)
-        app.router.add_get(CALLBACK_PATH, self.callback)
-        self._runner = web.AppRunner(app)
+        # allow_head=False: a HEAD request must not use up a sign-in.
+        app.router.add_get(CALLBACK_PATH, self.callback, allow_head=False)
+        # Same path as the callback, so a web server in front needs only one rule.
+        app.router.add_post(CALLBACK_PATH, self.confirm)
+        return app
+
+    async def start(self) -> None:
+        self._runner = web.AppRunner(self.make_app())
         await self._runner.setup()
         await web.TCPSite(self._runner, self.host, self.port).start()
         log.info("OAuth callback server listening on %s:%s", self.host, self.port)
@@ -60,7 +123,17 @@ class OAuthServer:
     async def health(self, request: web.Request) -> web.Response:
         return web.Response(text="ok")
 
+    def _take_pending(self, token: str) -> Optional[PendingLink]:
+        """Remove and return a pending link, or None if unknown or expired."""
+        self._drop_expired()
+        return self._pending.pop(token, None)
+
+    def _drop_expired(self) -> None:
+        now = time.time()
+        self._pending = {t: p for t, p in self._pending.items() if p.expires_at > now}
+
     async def callback(self, request: web.Request) -> web.Response:
+        """Finish the OGS sign-in and ask for confirmation. Saves nothing."""
         query = request.query
         if "error" in query:
             return _page(
@@ -82,6 +155,17 @@ class OAuthServer:
             )
 
         try:
+            discord_name = await self.describe_user(discord_id)
+        except Exception:
+            # Without the name, the person can't tell whose account this is.
+            log.exception("Could not look up Discord user %s", discord_id)
+            return _page(
+                "Something went wrong",
+                "Discord didn't respond. Run /ogs link in Discord to try again.",
+                502,
+            )
+
+        try:
             tokens = await self.ogs.exchange_code(code)
             me = await self.ogs.me(tokens.access_token)
         except OGSError:
@@ -93,7 +177,30 @@ class OAuthServer:
             )
 
         username = str(me["username"])
-        self.db.save_account(discord_id, int(me["id"]), username, tokens)
+        self._drop_expired()
+        token = secrets.token_urlsafe(32)
+        self._pending[token] = PendingLink(
+            discord_id, int(me["id"]), username, tokens, time.time() + CONFIRM_MAX_AGE
+        )
+        return _confirm_page(discord_name, username, token)
+
+    async def confirm(self, request: web.Request) -> web.Response:
+        """Handle the confirmation page's buttons."""
+        form = await request.post()
+        pending = self._take_pending(str(form.get("token", "")))
+        if pending is None:
+            return _page(
+                "This page has expired",
+                "Run /ogs status in Discord to see whether your account is linked, "
+                "or /ogs link to get a fresh link.",
+                400,
+            )
+        if form.get("action") != "confirm":
+            await self._revoke(pending.tokens)
+            return _page("Linking cancelled", "Nothing was linked. You can close this tab.")
+
+        discord_id, username = pending.discord_id, pending.ogs_username
+        self.db.save_account(discord_id, pending.ogs_id, username, pending.tokens)
         log.info("Linked Discord user %s to OGS player %s", discord_id, username)
 
         if self.on_linked:
@@ -107,3 +214,12 @@ class OAuthServer:
             f"Your Discord account is now linked to OGS player {username}. "
             "You can close this tab.",
         )
+
+    async def _revoke(self, tokens: TokenSet) -> None:
+        for token in (tokens.access_token, tokens.refresh_token):
+            if not token:
+                continue
+            try:
+                await self.ogs.revoke(token)
+            except Exception:
+                log.warning("Could not revoke a declined OGS sign-in", exc_info=True)

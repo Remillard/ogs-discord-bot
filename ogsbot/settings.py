@@ -10,6 +10,9 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields, replace
 from typing import Any, Dict, Optional, Tuple
 
+# Seconds each player must wait between challenges.
+CHALLENGE_COOLDOWN = 30
+
 BOARD_SIZES: Tuple[int, ...] = (9, 13, 19)
 RULES: Tuple[str, ...] = ("japanese", "chinese", "aga", "korean", "nz", "ing")
 COLORS: Tuple[str, ...] = ("automatic", "random", "black", "white")

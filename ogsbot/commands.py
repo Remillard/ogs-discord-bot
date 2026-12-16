@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -10,10 +11,12 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from .cooldown import Cooldown
 from .db import Account, Challenge
 from .ogs import OGSError, parse_challenge_response
 from .settings import (
     BOARD_SIZES,
+    CHALLENGE_COOLDOWN,
     COLORS,
     RULE_LABELS,
     TIME_CONTROLS,
@@ -106,6 +109,7 @@ class ChallengeView(discord.ui.View):
 class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on online-go.com"):
     def __init__(self, bot: "OGSBot") -> None:
         self.bot = bot
+        self.challenge_cooldown = Cooldown(CHALLENGE_COOLDOWN)
         super().__init__()
 
     @property
@@ -135,7 +139,8 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         view.add_item(discord.ui.Button(label="Sign in to OGS", url=self.ogs.authorize_url(state)))
         await interaction.response.send_message(
             "Sign in to OGS and allow access so the bot can send challenges from your "
-            "account. This link is just for you and works for 15 minutes.",
+            "account, then confirm on the page that follows. This link is just for you, "
+            "so don't share it. It works for 15 minutes.",
             view=view,
             ephemeral=True,
         )
@@ -237,11 +242,19 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
             color=_value(color),
             handicap=_value(handicap),
         )
+        # Start the wait before the first await, so two quick commands can't both pass.
+        wait = self.challenge_cooldown.try_start(user.id)
+        if wait:
+            await interaction.response.send_message(
+                f"You just sent a challenge. Try again in {math.ceil(wait)}s.", ephemeral=True
+            )
+            return
         await interaction.response.defer(thinking=True)
 
         try:
             token = await self.token_for(account)
         except NeedsRelink:
+            self.challenge_cooldown.release(user.id)
             await interaction.followup.send(
                 "Your OGS sign-in has expired. Run `/ogs link` again.", ephemeral=True
             )
@@ -251,6 +264,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         try:
             response = await self.ogs.challenge_player(token, opponent_account.ogs_id, body)
         except OGSError as exc:
+            self.challenge_cooldown.release(user.id)
             log.warning("Challenge failed: %s", exc)
             await interaction.followup.send(
                 f"OGS rejected the challenge ({exc.status}): {exc.message[:300]}",

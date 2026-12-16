@@ -39,7 +39,12 @@ class OGSBot(commands.Bot):
         await self.add_cog(OGSCog(self))
 
         self.oauth_server = OAuthServer(
-            self.db, self.ogs, cfg.web_host, cfg.web_port, on_linked=self.notify_linked
+            self.db,
+            self.ogs,
+            cfg.web_host,
+            cfg.web_port,
+            describe_user=self.describe_user,
+            on_linked=self.notify_linked,
         )
         await self.oauth_server.start()
 
@@ -51,6 +56,14 @@ class OGSBot(commands.Bot):
         else:
             synced = await self.tree.sync()
         log.info("Synced %d command(s)", len(synced))
+
+    async def describe_user(self, discord_id: int) -> str:
+        """Name a user for the link confirmation page."""
+        user = self.get_user(discord_id) or await self.fetch_user(discord_id)
+        # Lead with the username: it's unique, while anyone can copy a display name.
+        if user.global_name and user.global_name != user.name:
+            return f"@{user.name} (display name: {user.global_name})"
+        return f"@{user.name}"
 
     async def notify_linked(self, discord_id: int, username: str) -> None:
         user = self.get_user(discord_id) or await self.fetch_user(discord_id)

@@ -5,15 +5,11 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-15)
 
-- First version written. 23 unit tests pass (`.venv/bin/python -m unittest`),
-  on the Mac and on the host.
-- **Hosted at nigiri.cc, currently stopped** (see Hosting). Everything on the
-  host is set up; the service is not enabled at boot yet.
-- **Waiting on the Discord invite.** On the first start the Discord token was
-  accepted, but registering the commands failed with `403 Missing Access`
-  (50001): the bot isn't in the server that `DISCORD_GUILD_ID` names, lacks the
-  `applications.commands` scope there, or the ID is wrong. No slash command has
-  been tried in Discord yet.
+- First version written. 37 unit tests pass (`.venv/bin/python -m unittest`).
+- **Running at nigiri.cc and in the user's Go community server since
+  2026-12-15** (see Hosting). `/ogs status` and `/ogs link` work for real, on
+  the version without the confirmation page. `/ogs challenge` hasn't been tried
+  in Discord.
 - **OGS side tested for real on 2026-12-12** with `scripts/try_challenge.py`:
   sign-in, player lookup, direct challenge and cancel all work, with no code
   changes needed. The opponent's side has not been seen yet (see next steps).
@@ -24,18 +20,12 @@ and the API research, so work can resume without redoing it.
 
 ## Next steps
 
-1. The user is asking the admin of their Go community server for permission to
-   add the bot. They chose this over a private test server first, to get user
-   feedback quickly. Adding needs Manage Server, so the admin may need the
-   invite link (Public Bot must be on):
-   `https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot+applications.commands&permissions=2048`
-2. Claude recommended doing "TODO before opening the bot to a wider server"
-   (link confirmation page, challenge cooldown) before the bot joins. The user
-   hasn't decided; raise it when work resumes.
-3. Once the bot is in the server: check `DISCORD_GUILD_ID` in the host's
-   `.env`, start the service, and try `/ogs link`, `status` and `prefs`. Check
-   that `https://nigiri.cc/oauth/callback` is registered as a redirect URI on
-   the OGS application (not confirmed). Then `sudo systemctl enable ogsbot`.
+1. Review and deploy the `link-confirm-cooldown` branch (link confirmation page
+   and 30 s challenge cooldown) before announcing the bot. No nginx change is
+   needed: the confirm button posts to `/oauth/callback`.
+2. Check that the service starts at boot (`systemctl is-enabled ogsbot`).
+3. Have a second person link, then try `/ogs challenge` with them. Covers the
+   next item too if they accept.
 4. Two-account OGS test (second computer or a private browser window), using
    `scripts/try_challenge.py challenge NAME` without `--cancel`. Check: is the
    opponent notified, and only after a reload? Can they accept, and does the
@@ -95,6 +85,11 @@ bot is stopped.
   `TOKEN_ENCRYPTION_KEY` is set, and encrypts existing tokens at the next start.
   The host has a key; it was left off locally while debugging, as the user
   asked.
+- Signing in to OGS doesn't link by itself: the callback page names both
+  accounts and needs a confirming click, so a forwarded `/ogs link` URL can't
+  quietly link someone else's OGS account. Unconfirmed tokens stay in memory.
+- Challenge cooldown is per challenger, in memory, 30 s (`CHALLENGE_COOLDOWN`;
+  value picked by Claude).
 - Opponent is not notified when a challenge fails because they haven't
   linked (an offered option: post a public nudge instead).
 
@@ -141,15 +136,6 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
 
 - Keep `TOKEN_ENCRYPTION_KEY` out of database backups (none are set up yet).
 - `/ogs unlink` revokes only the access token; revoke the refresh token too.
-
-## TODO before opening the bot to a wider server
-
-- **Link confirmation page.** Someone can send their own `/ogs link` URL to
-  another person; if that person approves it, their OGS account is linked to
-  the sender's Discord account. Have the callback show the Discord account
-  name and require a confirming click before saving the link.
-- **Challenge cooldown.** `/ogs challenge` has no rate limit, so a linked user
-  can spam opponents.
 
 ## TODO before running on more than one Discord server
 
