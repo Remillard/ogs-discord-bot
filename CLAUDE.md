@@ -3,16 +3,17 @@
 User-facing docs are in README.md. This file holds project state, decisions
 and the API research, so work can resume without redoing it.
 
-## Status (as of 2026-12-15)
+## Status (as of 2026-12-16)
 
 - First version written. 92 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
-  page, and `/ogs challenge` work for real; three people have linked. No
-  challenge has been accepted, or declined from Discord, yet.
+  page, and `/ogs challenge` work for real; three people have linked. A
+  challenge with a custom time was accepted and played to the end on
+  2026-12-16. Cancel / decline from Discord hasn't been tried yet.
 - **OGS side tested for real on 2026-12-12** with `scripts/try_challenge.py`:
   sign-in, player lookup, direct challenge and cancel all work, with no code
-  changes needed. The opponent's side has not been seen yet (see next steps).
+  changes needed. Accepting on the OGS game page was seen on 2026-12-16.
 - On GitHub (public, so keep private details out of this file):
   `git@github.com:Remillard/ogs-discord-bot.git`, branch `main` (SHA-1 object
   format). MIT license.
@@ -20,13 +21,9 @@ and the API research, so work can resume without redoing it.
 
 ## Next steps
 
-1. `/ogs prefs` saves custom times, but none has been sent to OGS yet, so check
-   that it accepts one.
-2. Check the log after someone linked for over a day sends or closes a
+1. Check the log after someone linked for over a day sends or closes a
    challenge: that will be the first sign-in renewal against the real OGS.
-3. Accept a challenge sent from Discord. Does the game start with the right
-   size, rules and time control? Is the opponent notified on OGS without a
-   reload? Then try Cancel / decline from both sides.
+2. Try Cancel / decline from Discord, from both sides.
 
 ## Hosting (set up 2026-12-15)
 
@@ -155,13 +152,20 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
 - Pending challenges: `GET /api/v1/me/challenges` and `/me/challenges/{id}`
   (bearer token). `GET /api/v1/games/{id}` works before acceptance, without
   sign-in, with null players and `started`.
-- `outcome`, `black_lost`, `white_lost` and `ended` exist on the game object but haven't been seen for a finished game.
-  The web client keeps challenges alive over its websocket
+- Game states from `GET /api/v1/games/{id}` (seen 2026-12-16; the ID stays the
+  same throughout):
+  - Waiting: `started` and `ended` null, `black` / `white` null.
+  - Underway: `started` set, `ended` null, `black` / `white` are player IDs.
+  - Finished: `ended` set, `outcome` is text (seen: "Resignation"), and
+    `gamedata.winner` is the winner's player ID.
+  - `black_lost` and `white_lost` are both true until the game ends, so check
+    `ended` first. Draws, annulled games and scored results not seen yet.
+- The web client keeps challenges alive over its websocket
   (`challenge/keepalive`); a forum report says API-created challenges can
   linger until cancelled.
 - The `/game/{id}` link works for the signed-in opponent: it offers accept and
-  decline (seen 2026-12-15). Earlier, it showed an empty 19x19 board for a 9x9
-  challenge (the stored game was 9x9).
+  decline (seen 2026-12-15; accepting there works, 2026-12-16).
+  Earlier, it showed an empty 19x19 board for a 9x9 challenge (the stored game was 9x9).
 
 ## TODO for hosting
 
@@ -201,8 +205,8 @@ games underway, the latter just as links. Sketch from Claude, not decided:
   come later.
 - Underway comes from the `challenges` table, which already keeps `game_id`
   after acceptance. Check each with `GET /api/v1/games/{id}` (no sign-in
-  needed). First confirm what `started` and `ended` look like on accepted and
-  finished games, and what a game declined on OGS returns.
+  needed); see the game states in OGS API research. Still to confirm: what a
+  game declined on OGS returns.
 - The table has `guild_id`, so each server can list only its own games. Finished
   games need removing or marking.
 - Only covers games sent through the bot.
@@ -245,7 +249,7 @@ Suggested by Claude on 2026-12-14, not decided:
   tested with simulated events (weighted matching, e.g. `networkx`).
 - Pairings start as an organizer-only draft, get edited, then are published.
 - Results: poll `GET /api/v1/games/{id}`, with organizer override. Depends on
-  seeing what a finished game returns (see OGS API research).
+  the game states in OGS API research.
 - Check first whether OGS's own tournaments already cover enough of this.
 - Auto-sending a game needs at least one linked player. Joining must say that
   the bot will send games from the player's account and show their OGS name.
