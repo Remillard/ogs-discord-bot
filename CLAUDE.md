@@ -52,10 +52,14 @@ user prefers to take server changes one step at a time, with each explained.
 Tested from outside: `/` gives 404, and `/oauth/callback` gives 502 while the
 bot is stopped.
 
+- `scripts/ogsctl` (added 2026-12-24) wraps these: status, logs [N], follow,
+  up, down, restart, update. On the server it's meant to be linked from
+  `/usr/local/bin/ogsctl` (not done yet).
 - Logs: `sudo journalctl -u ogsbot -n 50 --no-pager`
 - Update: `sudo git -C /opt/ogsbot pull`, then
   `sudo /opt/ogsbot/.venv/bin/pip install -r /opt/ogsbot/requirements.txt` if
-  requirements changed, then `sudo systemctl restart ogsbot`.
+  requirements changed, then `sudo systemctl restart ogsbot`. `ogsctl update`
+  does all three, and skips the restart when nothing is new.
 - Don't run the bot on the Mac with the same Discord token while this one runs.
 
 ## Design decisions

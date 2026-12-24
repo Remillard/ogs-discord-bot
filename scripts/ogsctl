@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# ogsctl: run the OGS Discord bot on its server.
+#
+# Install once on the server:  sudo ln -s /opt/ogsbot/scripts/ogsctl /usr/local/bin/ogsctl
+# Needs sudo (git, because the code is owned by root; systemctl; journalctl).
+
+set -euo pipefail
+
+APP=/opt/ogsbot
+UNIT=ogsbot
+
+usage() {
+    cat <<'EOF'
+Usage: ogsctl <command>
+
+  status      Whether the bot is running, and which commit is deployed
+  logs [N]    The last N log lines (default 50)
+  follow      Follow the log live; Ctrl-C to stop
+  up          Start the bot
+  down        Stop the bot (it starts again if the server reboots)
+  restart     Restart the bot
+  update      Pull new code, reinstall packages if requirements.txt changed,
+              restart, and show the log
+EOF
+}
+
+git_app() {
+    sudo git -C "$APP" "$@"
+}
+
+status() {
+    sudo systemctl status "$UNIT" --no-pager --lines 0 || true  # non-zero when stopped
+    echo
+    git_app log -1 --format='Deployed: %h %s (%cr)'
+}
+
+logs() {
+    if [[ ! "${1:-50}" =~ ^[0-9]+$ ]]; then
+        echo "logs takes a number of lines, like: ogsctl logs 100" >&2
+        exit 2
+    fi
+    sudo journalctl -u "$UNIT" -n "${1:-50}" --no-pager
+}
+
+restart() {
+    sudo systemctl restart "$UNIT"
+    sleep 3
+    logs 15
+}
+
+update() {
+    local before after
+    before=$(git_app rev-parse HEAD)
+    git_app pull --ff-only
+    after=$(git_app rev-parse HEAD)
+    if [[ "$before" == "$after" ]]; then
+        echo "Already up to date, so the bot wasn't restarted."
+        return
+    fi
+    echo
+    echo "New commits:"
+    git_app log --oneline "$before..$after"
+    if ! git_app diff --quiet "$before" "$after" -- requirements.txt; then
+        echo
+        echo "requirements.txt changed; installing packages."
+        sudo "$APP/.venv/bin/pip" install -r "$APP/requirements.txt"
+    fi
+    echo
+    echo "Restarting."
+    restart
+}
+
+main() {
+    case "${1:-}" in
+        status) status ;;
+        logs) logs "${2:-50}" ;;
+        follow) sudo journalctl -u "$UNIT" -f ;;
+        up) sudo systemctl start "$UNIT"; sleep 3; logs 15 ;;
+        down) sudo systemctl stop "$UNIT"; echo "Stopped." ;;
+        restart) restart ;;
+        update) update ;;
+        -h | --help | help | "") usage ;;
+        *) echo "Unknown command: $1" >&2; usage >&2; exit 2 ;;
+    esac
+}
+
+# Everything is in functions and run from this last line, so bash has read the
+# whole file before it starts. That way `update` can pull a new version of this
+# script while it runs.
+main "$@"
+exit
