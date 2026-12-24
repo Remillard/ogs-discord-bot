@@ -12,7 +12,6 @@ from ogsbot.open_challenges import (
     OpenButton,
     is_expired,
     open_text,
-    open_view,
 )
 from ogsbot.poller import GamePoller
 from ogsbot.settings import GamePrefs
@@ -63,13 +62,19 @@ class OpenTextTests(unittest.TestCase):
         self.assertEqual(
             text,
             "**Open: anyone can accept**\n"
-            "**#1** <@1> · 19×19 live, Japanese, unranked · `/ogs accept 1`",
+            "**#1** <@1> · 19×19 live (20m+5x30s), Japanese, unranked, automatic colors"
+            " · `/ogs accept 1`",
         )
 
     def test_message(self):
         self.assertIn("`/ogs accept 1`", open_text(self.item, "p1"))
+        self.assertEqual(
+            open_text(self.item, "p1"),
+            "**Open challenge #1:** <@1> (**p1**) offers 19×19 live (20m+5x30s), Japanese,"
+            " unranked, automatic colors. Take it with `/ogs accept 1`.",
+        )
         closed = open_text(self.item, "p1", "Withdrawn.")
-        self.assertTrue(closed.endswith("\n**Withdrawn.**"))
+        self.assertTrue(closed.endswith("automatic colors. **Withdrawn.**"))
         self.assertNotIn("/ogs accept", closed)
 
     def test_expiry(self):
@@ -79,10 +84,9 @@ class OpenTextTests(unittest.TestCase):
                                created_at=self.item.created_at)
         self.assertFalse(is_expired(slow, self.item.created_at + OPEN_MAX_AGE + 1))
 
-    def test_buttons(self):
-        ids = [b.custom_id for b in open_view(7).children]
+    def test_old_buttons_keep_their_ids(self):
+        ids = [OpenButton(7, action).custom_id for action in ("accept", "withdraw")]
         self.assertEqual(ids, ["ogs:open:accept:7", "ogs:open:withdraw:7"])
-        self.assertTrue(all(b.item.disabled for b in open_view(7, closed=True).children))
 
 
 class OpenCommandTests(unittest.IsolatedAsyncioTestCase):
@@ -128,8 +132,7 @@ class OpenCommandTests(unittest.IsolatedAsyncioTestCase):
         interaction = await self.offer(name="Friendly")
         text = self.reply(interaction)
         self.assertIn("**Open challenge #1:** <@1> (**p1**)", text)
-        view = interaction.response.send_message.await_args.kwargs["view"]
-        self.assertEqual(view.children[0].custom_id, "ogs:open:accept:1")
+        self.assertNotIn("view", interaction.response.send_message.await_args.kwargs)
         item = self.db.get_open(1)
         self.assertEqual((item.channel_id, item.message_id, item.name), (CHANNEL, 900, "Friendly"))
         self.boards.update.assert_awaited_once_with(GUILD)
@@ -199,13 +202,13 @@ class OpenCommandTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_withdraw_only_by_offerer(self):
         await self.offer()
-        await self.cog.withdraw_open(self.interaction(ACCEPTOR), 1)
+        await self.cog.withdraw.callback(self.cog, self.interaction(ACCEPTOR), 1)
         self.assertIsNotNone(self.db.get_open(1))
-        await self.cog.withdraw_open(self.interaction(OFFERER), 1)
+        await self.cog.withdraw.callback(self.cog, self.interaction(OFFERER), 1)
         self.assertIsNone(self.db.get_open(1))
         self.assertEqual(self.boards.close_open_message.await_args.args[1], "Withdrawn.")
 
-    async def test_buttons_reach_the_cog(self):
+    async def test_old_buttons_reach_the_cog(self):
         await self.offer()
         interaction = self.interaction(OFFERER)
         interaction.client.get_cog.side_effect = {"OGSCog": self.cog}.get

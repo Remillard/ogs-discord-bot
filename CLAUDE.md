@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-16)
 
-- First version written. 152 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 153 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. A
@@ -220,15 +220,21 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   underway, otherwise declined or cancelled and the row is deleted. Underway is
   `GET /games/{id}` only. Finished: result posted, row deleted. Failures keep
   the state and wait the usual interval.
+- Game lists say e.g. "19×19 live (20m+5x30s), Japanese, unranked, automatic
+  colors". A fixed color names the sender ("@alice plays White"; "you play" in
+  private replies): `challenger_color` is always the sender's, and for an open
+  challenge that's whoever offered it (user's wording choice, 2026-12-24).
 - Seen on OGS 2026-12-24 (try_challenge.py `--cancel`): `/me/challenges/{id}`
   is found while open and 404 after cancelling; `GET /games/{id}` is then 404
   too (the waiting game is deleted). A decline by the opponent not tried yet.
   Winner: `gamedata.winner` (seen), with top-level `winner` as a fallback.
 
 - Open challenges (`ogsbot/open_challenges.py`, migration 4 `open_challenges`):
-  `/ogs open [options]` posts an offer with Accept / Withdraw buttons
-  (`OpenButton`, a `DynamicItem`) and a number, the table's AUTOINCREMENT ID, so
-  numbers aren't reused. `/ogs accept N` or the button: `take_open` removes it
+  `/ogs open [options]` posts a one-line offer with a number, the table's
+  AUTOINCREMENT ID, so numbers aren't reused; `/ogs withdraw N` takes it back.
+  No buttons (user's choice, 2026-12-24: the board has the details). The first
+  offers had Accept / Withdraw buttons; `OpenButton` stays registered for them,
+  and closing an offer removes its buttons. `/ogs accept N` or the button: `take_open` removes it
   before any await (one taker), then the bot sends a direct challenge from the
   offerer's account and accepts it with the acceptor's token. If sending fails
   the offer is put back; if accepting fails it stays a normal pending challenge

@@ -205,7 +205,10 @@ class ActionsUpdateTheBoardTests(unittest.IsolatedAsyncioTestCase):
     async def test_challenge_updates_the_board(self):
         await self.challenge()
         self.boards.update.assert_awaited_once_with(GUILD)
-        self.assertEqual(self.db.get_challenge(5).summary, "19×19 live, Japanese, unranked")
+        self.assertEqual(
+            self.db.get_challenge(5).summary,
+            "19×19 live (20m+5x30s), Japanese, unranked, automatic colors",
+        )
 
     async def test_no_challenges_in_the_board_channel(self):
         self.db.set_board(GUILD, CHANNEL, 55)

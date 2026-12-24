@@ -2,6 +2,9 @@
 
 They stay in the bot, not on OGS. Accepting sends a normal direct challenge from
 the offerer's account and accepts it with the acceptor's.
+
+Each offer is posted as one line, with no buttons: the board has the details,
+and /ogs accept and /ogs withdraw take the number.
 """
 
 from __future__ import annotations
@@ -11,7 +14,7 @@ from typing import Any, Optional
 import discord
 
 from .db import OpenChallenge
-from .settings import describe_prefs, time_params
+from .settings import summarize_prefs, time_params
 
 # Most open challenges one person can have on a server at once.
 MAX_OPEN_PER_PLAYER = 3
@@ -28,23 +31,26 @@ def is_expired(item: OpenChallenge, now: float) -> bool:
 
 
 def open_text(item: OpenChallenge, ogs_username: Optional[str], note: Optional[str] = None) -> str:
-    """The posted offer. A note (taken, withdrawn, expired) is added once it's closed."""
-    who = f"<@{item.challenger_id}>" + (f" (**{ogs_username}**)" if ogs_username else "")
+    """The one-line offer. A note (taken, withdrawn, expired) replaces the how-to once it's closed."""
+    mention = f"<@{item.challenger_id}>"
+    who = mention + (f" (**{ogs_username}**)" if ogs_username else "")
     text = (
-        f"**Open challenge #{item.open_id}:** {who} is looking for a game on OGS. "
-        "Anyone here who has linked OGS can take it.\n"
-        f"{describe_prefs(item.prefs)}"
+        f"**Open challenge #{item.open_id}:** {who} offers "
+        f"{summarize_prefs(item.prefs, mention)}."
     )
     if note:
-        return f"{text}\n**{note}**"
-    return f"{text}\nTake it with **Accept**, or `/ogs accept {item.open_id}`."
+        return f"{text} **{note}**"
+    return f"{text} Take it with `/ogs accept {item.open_id}`."
 
 
 class OpenButton(
     discord.ui.DynamicItem[discord.ui.Button],
     template=r"ogs:open:(?P<action>accept|withdraw):(?P<open_id>[0-9]+)",
 ):
-    """Accept and Withdraw on an open challenge. Like CloseButton, survives restarts."""
+    """Accept and Withdraw on offers posted before offers became one line, with no buttons.
+
+    Kept registered so those buttons keep working until their offers close.
+    """
 
     def __init__(self, open_id: int, action: str, disabled: bool = False) -> None:
         accept = action == "accept"
@@ -72,9 +78,3 @@ class OpenButton(
         else:
             await cog.withdraw_open(interaction, self.open_id)
 
-
-def open_view(open_id: int, closed: bool = False) -> discord.ui.View:
-    view = discord.ui.View(timeout=None)
-    view.add_item(OpenButton(open_id, "accept", disabled=closed))
-    view.add_item(OpenButton(open_id, "withdraw", disabled=closed))
-    return view

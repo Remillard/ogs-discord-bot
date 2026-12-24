@@ -117,7 +117,8 @@ def _line(challenge: Challenge, game_url: Callable[[int], str]) -> str:
 
 def _open_line(item: OpenChallenge) -> str:
     return (
-        f"**#{item.open_id}** <@{item.challenger_id}> · {summarize_prefs(item.prefs)}"
+        f"**#{item.open_id}** <@{item.challenger_id}>"
+        f" · {summarize_prefs(item.prefs, f'<@{item.challenger_id}>')}"
         f" · `/ogs accept {item.open_id}`"
     )
 

@@ -18,7 +18,7 @@ from .board import games_embed
 from .cooldown import Cooldown
 from .db import Account, Challenge
 from .games import LISTED, PENDING, UNDERWAY
-from .open_challenges import MAX_OPEN_PER_PLAYER, open_text, open_view
+from .open_challenges import MAX_OPEN_PER_PLAYER, open_text
 from .ogs import OGSError, parse_challenge_response
 from .settings import (
     BOARD_SIZES,
@@ -436,7 +436,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
                     opponent.id,
                     interaction.channel_id,
                     interaction.guild_id,
-                    summary=summarize_prefs(prefs),
+                    summary=summarize_prefs(prefs, f"<@{user.id}>"),
                     speed=time_params(prefs)["speed"],
                 )
             )
@@ -444,7 +444,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         text = (
             f"{user.mention} (**{account.ogs_username}**) challenged "
             f"{opponent.mention} (**{opponent_account.ogs_username}**) on OGS.\n"
-            f"{describe_prefs(prefs)}\n"
+            f"{describe_prefs(prefs, user.mention)}\n"
             f"{opponent.display_name}, accept it from your OGS notifications"
             + (f" or at {game_url}" if game_url else "")
             + "."
@@ -532,9 +532,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
 
         open_id = self.db.create_open(interaction.guild_id, user.id, prefs, name)
         item = self.db.get_open(open_id)
-        await interaction.response.send_message(
-            open_text(item, account.ogs_username), view=open_view(open_id)
-        )
+        await interaction.response.send_message(open_text(item, account.ogs_username))
         message = await interaction.original_response()
         self.db.set_open_message(open_id, interaction.channel_id, message.id)
         await self.boards.update(interaction.guild_id)
@@ -545,6 +543,11 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         if await self._refuse_in_board_channel(interaction):
             return
         await self.accept_open(interaction, number)
+
+    @app_commands.command(name="withdraw", description="Withdraw an open challenge you offered")
+    @app_commands.describe(number="The challenge's number, from its message or the game board")
+    async def withdraw(self, interaction: discord.Interaction, number: int) -> None:
+        await self.withdraw_open(interaction, number)
 
     async def accept_open(self, interaction: discord.Interaction, open_id: int) -> None:
         """Take an open challenge: send it from the offerer to the acceptor, then accept it."""
@@ -559,7 +562,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
             return
         if item.challenger_id == user.id:
             await interaction.response.send_message(
-                "That's your own open challenge. Use **Withdraw** on it to take it back.",
+                f"That's your own open challenge. Take it back with `/ogs withdraw {open_id}`.",
                 ephemeral=True,
             )
             return
@@ -613,7 +616,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
                     user.id,
                     interaction.channel_id,
                     item.guild_id,
-                    summary=summarize_prefs(item.prefs),
+                    summary=summarize_prefs(item.prefs, f"<@{item.challenger_id}>"),
                     state=UNDERWAY if accepted else PENDING,
                     speed=time_params(item.prefs)["speed"],
                 )
@@ -643,11 +646,11 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         return True
 
     async def withdraw_open(self, interaction: discord.Interaction, open_id: int) -> None:
-        """Respond to Withdraw on an open challenge."""
+        """Withdraw an open challenge: /ogs withdraw, or the button on older offers."""
         item = self.db.get_open(open_id)
-        if item is None:
+        if item is None or item.guild_id != interaction.guild_id:
             await interaction.response.send_message(
-                f"Open challenge #{open_id} is already closed.", ephemeral=True
+                f"There's no open challenge #{open_id} here any more.", ephemeral=True
             )
             return
         if item.challenger_id != interaction.user.id:

@@ -11,7 +11,7 @@ import discord
 
 from .db import Challenge, OpenChallenge
 from .games import LISTED, render_games
-from .open_challenges import open_text, open_view
+from .open_challenges import open_text
 
 if TYPE_CHECKING:
     from .bot import OGSBot
@@ -138,9 +138,8 @@ class Boards:
         account = self.bot.db.get_account(item.challenger_id)
         text = open_text(item, account.ogs_username if account else None, note)
         try:
-            await channel.get_partial_message(item.message_id).edit(
-                content=text, view=open_view(item.open_id, closed=True)
-            )
+            # view=None also removes the buttons from offers posted with them.
+            await channel.get_partial_message(item.message_id).edit(content=text, view=None)
         except discord.HTTPException as exc:
             log.warning("Closing open challenge %s's message failed: %s", item.open_id, exc)
 

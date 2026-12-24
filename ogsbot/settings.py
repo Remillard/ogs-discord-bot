@@ -194,22 +194,44 @@ def describe_time_control(name: str) -> str:
     return describe_params(TIME_CONTROLS[name])
 
 
-def describe_prefs(prefs: GamePrefs) -> str:
+def describe_color(color: str, player: str = "you") -> str:
+    """Say who plays which color. The color setting is always the sender's.
+
+    player is whoever sends or offers the game: "you", or a Discord mention.
+    """
+    if color in ("automatic", "random"):
+        return f"{color} colors"
+    verb = "play" if player == "you" else "plays"
+    return f"{player} {verb} {color.title()}"
+
+
+def describe_prefs(prefs: GamePrefs, player: str = "you") -> str:
     handicap = "automatic handicap" if prefs.handicap == "auto" else "even game"
     return (
         f"{prefs.size}×{prefs.size}, {RULE_LABELS[prefs.rules]} rules, "
         f"{prefs.time_control} ({describe_params(time_params(prefs))}), "
         f"{'ranked' if prefs.ranked else 'unranked'}, {handicap}, "
-        f"challenger color: {prefs.color}"
+        f"{describe_color(prefs.color, player)}"
     )
 
 
-def summarize_prefs(prefs: GamePrefs) -> str:
-    """A short description for game lists, like "19×19 live, Japanese, unranked"."""
-    return (
-        f"{prefs.size}×{prefs.size} {time_params(prefs)['speed']}, "
-        f"{RULE_LABELS[prefs.rules]}, {'ranked' if prefs.ranked else 'unranked'}"
-    )
+def summarize_prefs(prefs: GamePrefs, player: str) -> str:
+    """A short description for game lists and offers.
+
+    Like "19×19 live (20m+5x30s), Japanese, unranked, automatic colors". The
+    clock is written the way custom_time takes it. player is the sender's
+    Discord mention, for a fixed color.
+    """
+    params = time_params(prefs)
+    parts = [
+        f"{prefs.size}×{prefs.size} {params['speed']} ({custom_time_text(params)})",
+        RULE_LABELS[prefs.rules],
+        "ranked" if prefs.ranked else "unranked",
+    ]
+    if prefs.handicap == "auto":
+        parts.append("automatic handicap")
+    parts.append(describe_color(prefs.color, player))
+    return ", ".join(parts)
 
 
 def describe_defaults(prefs: GamePrefs) -> str:

@@ -2,7 +2,7 @@ import unittest
 
 from ogsbot.db import Challenge, Database
 from ogsbot.games import EMPTY_LIST, FINISHED, PENDING, UNDERWAY, game_state, render_games
-from ogsbot.settings import GamePrefs, summarize_prefs
+from ogsbot.settings import GamePrefs, describe_color, describe_prefs, summarize_prefs
 
 GUILD = 100
 
@@ -58,9 +58,22 @@ class RenderTests(unittest.TestCase):
 
 class SummaryTests(unittest.TestCase):
     def test_summary(self):
-        self.assertEqual(summarize_prefs(GamePrefs()), "19×19 live, Japanese, unranked")
-        prefs = GamePrefs(size=9, rules="aga", time_control="custom", custom_time="1d+1h", ranked=True)
-        self.assertEqual(summarize_prefs(prefs), "9×9 correspondence, AGA, ranked")
+        self.assertEqual(
+            summarize_prefs(GamePrefs(), "<@1>"),
+            "19×19 live (20m+5x30s), Japanese, unranked, automatic colors",
+        )
+        prefs = GamePrefs(size=9, rules="aga", time_control="custom", custom_time="1d+1h",
+                          ranked=True, color="black", handicap="auto")
+        self.assertEqual(
+            summarize_prefs(prefs, "<@1>"),
+            "9×9 correspondence (1d+1h max 2d), AGA, ranked, automatic handicap, <@1> plays Black",
+        )
+
+    def test_color_names_the_sender(self):
+        self.assertEqual(describe_color("random"), "random colors")
+        self.assertEqual(describe_color("white"), "you play White")
+        self.assertEqual(describe_color("white", "<@1>"), "<@1> plays White")
+        self.assertTrue(describe_prefs(GamePrefs(color="black")).endswith(", you play Black"))
 
 
 class DatabaseTests(unittest.TestCase):

@@ -30,6 +30,7 @@ bot only sets them up.
 | `/ogs challenge @player [options]` | Challenge a linked player |
 | `/ogs open [options]` | Offer a game anyone on this server can accept |
 | `/ogs accept N` | Accept open challenge number N |
+| `/ogs withdraw N` | Withdraw your open challenge number N |
 | `/ogs games` | List open challenges, games underway and challenges waiting for an answer, on this server |
 
 Server admins (Manage Server) also get:
