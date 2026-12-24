@@ -145,7 +145,8 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
 - Response to a direct challenge (seen): `status` "ok", `challenge` (id),
   `game` (a bare id). The web client source also allows `uuid` and `game` as
   an object.
-- Cancel: `DELETE /api/v1/me/challenges/{id}` (works; the challenge then 404s).
+- Cancel: `DELETE /api/v1/me/challenges/{id}` (works; the challenge and its
+  game then 404).
 - Decline: the same DELETE with the opponent's token. Accept:
   `POST /api/v1/me/challenges/{id}/accept` with body `{}`. Both from the web
   client source (`Notifications.tsx`, `ChallengesList.tsx`); not tried here.
@@ -215,8 +216,9 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   underway, otherwise declined or cancelled and the row is deleted. Underway is
   `GET /games/{id}` only. Finished: result posted, row deleted. Failures keep
   the state and wait the usual interval.
-- Not tried on OGS yet: that `/me/challenges/{id}` gives 404 after closing.
-  `scripts/try_challenge.py challenge NAME --cancel` prints both lookups.
+- Seen on OGS 2026-12-24 (try_challenge.py `--cancel`): `/me/challenges/{id}`
+  is found while open and 404 after cancelling; `GET /games/{id}` is then 404
+  too (the waiting game is deleted). A decline by the opponent not tried yet.
   Winner: `gamedata.winner` (seen), with top-level `winner` as a fallback.
 
 - Open challenges (`ogsbot/open_challenges.py`, migration 4 `open_challenges`):
@@ -249,8 +251,7 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   back-off on 429. The OGS realtime socket is a later option. OGS rate limits
   still not looked up.
 
-**Next steps, in order:** run the try_challenge.py check above, then deploy step
-by step (pull, restart; the migrations run by themselves), then set up the board
+**Next steps, in order:** deploy step by step (pull, restart; the migrations run by themselves), then set up the board
 and results channels on the user's server and try an open challenge with two
 real accounts.
 

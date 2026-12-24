@@ -98,8 +98,12 @@ async def challenge(ogs: OGSClient, args: argparse.Namespace) -> None:
         print("Challenge cancelled.")
         await show_challenge(ogs, tokens.access_token, challenge_id)
         if game_id:
-            game = await ogs.get_game(game_id)
-            print(f"Game after cancelling: started={game.get('started')}, ended={game.get('ended')}")
+            try:
+                game = await ogs.get_game(game_id)
+            except OGSError as exc:
+                print(f"Game after cancelling: {exc.status} (OGS deletes it with the challenge)")
+            else:
+                print(f"Game after cancelling: started={game.get('started')}, ended={game.get('ended')}")
 
 
 async def show_challenge(ogs: OGSClient, token: str, challenge_id: int) -> None:
