@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-16)
 
-- First version written. 92 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 152 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. A
@@ -185,46 +185,78 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   global commands (above). Discord installs bots per server, not per channel,
   and the person needs Manage Server there. The per-server opt-in is done.
 
+## Game board (in progress, decided with the user 2026-12-24)
+
+**Built, not deployed yet (steps 1-4, 2026-12-24).**
+
+- `/ogs games`: an ephemeral embed of this server's games, Underway (with OGS
+  link) and Waiting for an answer. Reads the database only. Rendering in
+  `ogsbot/games.py` (pure), shared with the board (`games_embed`).
+- Migration 2 adds `summary`, `state` (pending / underway), `checked_at` and
+  `speed` to `challenges`. Migration 3 adds `guild_settings` (board channel and
+  message, results channel); cleared on `on_guild_remove`, and a deleted channel
+  is forgotten.
+- `/ogs-admin board|results|off|settings` (`ogsbot/admin.py`), a separate
+  top-level group: Discord hides commands by permission only at the top level.
+  `guild_only` and `default_permissions(manage_guild=True)` on the `GroupCog`.
+- `Boards` (`ogsbot/board.py`) edits the board from the database only: after a
+  challenge is sent, closed or unlinked, and when the poller sees a change.
+  Skips unchanged boards, reposts a deleted one, one lock per server. Also
+  posts results, with no pings. `/ogs challenge` is refused in the board
+  channel; setting the board warns if @everyone can post there.
+- `GamePoller` (`ogsbot/poller.py`): one asyncio task, every `TICK` (5 s),
+  checks the most overdue games within `CHECKS_PER_MINUTE` (60, all servers
+  together), `CHECKS_AT_ONCE` (4). Intervals in `games.check_interval`: live
+  1 min, correspondence game 30 min, correspondence challenge 10 min, any
+  challenge older than a day hourly. A 429 pauses it, 60 s doubling to 15 min.
+  Logs a backlog at most every 10 min. Waits for Discord's ready first.
+- A check: pending is `GET /me/challenges/{id}` with the challenger's token
+  (which also renews sign-ins). On 404, `GET /games/{id}`: started means
+  underway, otherwise declined or cancelled and the row is deleted. Underway is
+  `GET /games/{id}` only. Finished: result posted, row deleted. Failures keep
+  the state and wait the usual interval.
+- Not tried on OGS yet: that `/me/challenges/{id}` gives 404 after closing.
+  `scripts/try_challenge.py challenge NAME --cancel` prints both lookups.
+  Winner: `gamedata.winner` (seen), with top-level `winner` as a fallback.
+
+- Open challenges (`ogsbot/open_challenges.py`, migration 4 `open_challenges`):
+  `/ogs open [options]` posts an offer with Accept / Withdraw buttons
+  (`OpenButton`, a `DynamicItem`) and a number, the table's AUTOINCREMENT ID, so
+  numbers aren't reused. `/ogs accept N` or the button: `take_open` removes it
+  before any await (one taker), then the bot sends a direct challenge from the
+  offerer's account and accepts it with the acceptor's token. If sending fails
+  the offer is put back; if accepting fails it stays a normal pending challenge
+  with the Cancel / decline button. Max 3 per person per server; the poller
+  withdraws them after a day (a week for correspondence). Not allowed in the
+  board channel. Unlink deletes them.
+- Not tried on OGS yet: `POST /me/challenges/{id}/accept` (from the web client
+  source). Needs two OGS accounts, so try_challenge.py can't check it.
+
+**Decided:**
+- Admin setup by slash commands with `default_permissions(manage_guild=True)`,
+  not the web page. The web page stays for OAuth only.
+- A board channel per server, holding one message that the bot edits in place.
+  Admins should make it a channel only the bot can post in; the bot warns otherwise.
+- Results go to a separate channel per server (e.g. a share-your-games channel),
+  as their own messages.
+- Discord has no tables: lists in an embed, players as mentions (no pings).
+- Open challenges stay inside the bot: a member publishes one, it gets a number,
+  and `/ogs accept N` (maybe also a button) makes the bot send the direct
+  challenge from the publisher and accept it with the acceptor's token
+  (`POST /me/challenges/{id}/accept`, not tried yet).
+- One asyncio poller task, not threads. Interval per game by state and speed:
+  live about 1 min, correspondence 30-60 min. A global request budget and
+  back-off on 429. The OGS realtime socket is a later option. OGS rate limits
+  still not looked up.
+
+**Next steps, in order:** run the try_challenge.py check above, then deploy step
+by step (pull, restart; the migrations run by themselves), then set up the board
+and results channels on the user's server and try an open challenge with two
+real accounts.
+
 ## Ideas not yet built
 
-**Open challenges (user's idea, 2026-12-15; approach undecided).** List open
-games that anyone can pick up. Two options:
-
-- Create them on OGS (`POST /api/v1/challenges`): anyone on OGS can accept, not
-  just the Discord server. They may linger or need the websocket keepalive (see
-  OGS API research), and the bot must notice when one is taken.
-- Keep them in the bot: post a message with an Accept button, and send a normal
-  direct challenge once a linked player clicks it. Reuses the existing code and
-  leaves nothing on OGS until then. Claude suggests starting here.
-
-**Game list (also asked for by another player, 2026-12-15).** Show open games and
-games underway, the latter just as links. Sketch from Claude, not decided:
-
-- A `/ogs games` command with two sections, Open and Underway. Checking on
-  demand avoids a background poller; a pinned, self-updating message could
-  come later.
-- Underway comes from the `challenges` table, which already keeps `game_id`
-  after acceptance. Check each with `GET /api/v1/games/{id}` (no sign-in
-  needed); see the game states in OGS API research. Still to confirm: what a
-  game declined on OGS returns.
-- The table has `guild_id`, so each server can list only its own games. Finished
-  games need removing or marking.
-- Only covers games sent through the bot.
-- Persistent board (suggested by the same player, via an LLM; sound, not
-  decided): one message per server, edited in place, with its channel and
-  message IDs stored. Share the rendering with `/ogs games`. Bot actions can
-  trigger an edit, but accepts, declines and results on OGS need a poll every
-  few minutes. Edits don't notify anyone, Discord limits edits to messages over
-  an hour old more tightly, and the board must be reposted if someone deletes it.
-- Scaling (user's concern): polling load follows the number of tracked games, not
-  servers. 500 games every 5 minutes is about 100 requests a minute. Options:
-  `/ogs games` on demand with a short cache; poll by game speed (correspondence
-  hourly or slower); stop tracking stale challenges; one global request budget.
-  OGS's API rate limits haven't been looked up; do that before any polling.
-
-Other ideas:
-
-Post game results to the channel; `/ogs cancel` command; named
+`/ogs cancel` command; named
 custom times; challenging OGS players who aren't on the Discord server;
 autocomplete for OGS usernames.
 

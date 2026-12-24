@@ -19,7 +19,7 @@ class CloseChallengeTests(unittest.IsolatedAsyncioTestCase):
             self.db.save_account(discord_id, discord_id * 10, f"p{discord_id}", tokens)
         self.db.record_challenge(Challenge(5, 9, CHALLENGER, OPPONENT, 3, 100))
         self.ogs = mock.Mock(close_challenge=mock.AsyncMock())
-        self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs))
+        self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs, boards=mock.Mock(update=mock.AsyncMock())))
 
     async def press(self, user_id):
         """Press a button as a user, as if the bot had restarted since posting it."""
@@ -93,7 +93,7 @@ class UnlinkTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(db.close)
         db.save_account(1, 42, "p", TokenSet("access", "refresh", 9e12))
         ogs = mock.Mock(revoke_tokens=mock.AsyncMock())
-        cog = OGSCog(SimpleNamespace(db=db, ogs=ogs))
+        cog = OGSCog(SimpleNamespace(db=db, ogs=ogs, boards=mock.Mock(update=mock.AsyncMock())))
         interaction = mock.Mock()
         interaction.user.id = 1
         interaction.response.defer = mock.AsyncMock()
@@ -107,7 +107,7 @@ class UnlinkTests(unittest.IsolatedAsyncioTestCase):
         db = Database(":memory:")
         self.addCleanup(db.close)
         db.save_prefs(1, GamePrefs(size=9))
-        cog = OGSCog(SimpleNamespace(db=db, ogs=mock.Mock()))
+        cog = OGSCog(SimpleNamespace(db=db, ogs=mock.Mock(), boards=mock.Mock(update=mock.AsyncMock())))
         interaction = mock.Mock()
         interaction.user.id = 1
         interaction.response.send_message = mock.AsyncMock()

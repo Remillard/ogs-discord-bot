@@ -204,6 +204,14 @@ def describe_prefs(prefs: GamePrefs) -> str:
     )
 
 
+def summarize_prefs(prefs: GamePrefs) -> str:
+    """A short description for game lists, like "19×19 live, Japanese, unranked"."""
+    return (
+        f"{prefs.size}×{prefs.size} {time_params(prefs)['speed']}, "
+        f"{RULE_LABELS[prefs.rules]}, {'ranked' if prefs.ranked else 'unranked'}"
+    )
+
+
 def describe_defaults(prefs: GamePrefs) -> str:
     """Describe someone's saved prefs, including a custom time that isn't in use."""
     text = describe_prefs(prefs)

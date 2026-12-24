@@ -28,6 +28,18 @@ bot only sets them up.
 | `/ogs unavailable [everywhere]` | Stop people on this server challenging you |
 | `/ogs prefs [options]` | Show or change your default game |
 | `/ogs challenge @player [options]` | Challenge a linked player |
+| `/ogs open [options]` | Offer a game anyone on this server can accept |
+| `/ogs accept N` | Accept open challenge number N |
+| `/ogs games` | List open challenges, games underway and challenges waiting for an answer, on this server |
+
+Server admins (Manage Server) also get:
+
+| Command | What it does |
+|---|---|
+| `/ogs-admin board #channel` | Post the game board there and keep it up to date |
+| `/ogs-admin results #channel` | Post game results there |
+| `/ogs-admin off board\|results` | Turn either off |
+| `/ogs-admin settings` | Show the channels in use |
 
 Time control presets live in `ogsbot/settings.py` (`TIME_CONTROLS`):
 blitz, rapid, live and correspondence. Times are in seconds.

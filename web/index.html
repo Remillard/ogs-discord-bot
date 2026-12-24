@@ -76,8 +76,11 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
   <tr><td><code>/ogs unavailable</code></td><td>Stops people on this server from challenging you.</td></tr>
   <tr><td><code>/ogs prefs</code></td><td>Shows your default game, or changes the options you fill in.</td></tr>
   <tr><td><code>/ogs challenge</code></td><td>Challenges someone on this Discord server. They need to have linked too, and be available there.</td></tr>
+  <tr><td><code>/ogs open</code></td><td>Offers a game that anyone on this server can accept.</td></tr>
+  <tr><td><code>/ogs accept</code></td><td>Accepts an open challenge, by its <code>number</code>.</td></tr>
+  <tr><td><code>/ogs games</code></td><td>Lists this server's open challenges, games underway (with links to watch them on OGS), and challenges still waiting for an answer.</td></tr>
 </table></div>
-<p>Only the challenge itself is posted for everyone to see. Replies to the other commands are private.</p>
+<p>Only challenges and open challenges are posted for everyone to see. Replies to the other commands are private.</p>
 
 <h2 id="availability">Who can challenge you</h2>
 <p>When you first link, people on the server where you ran <code>/ogs link</code> can challenge you. On any other server with this bot, nobody can until you run <code>/ogs available</code> there. You don't need to link again.</p>
@@ -102,7 +105,7 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
   <tr><td><code>color</code></td><td>Automatic, Random, Black, White (your color)</td><td>Automatic</td></tr>
   <tr><td><code>handicap</code></td><td>Even game, or automatic by rank</td><td>Even game</td></tr>
 </table></div>
-<p><code>/ogs challenge</code> also has <code>opponent</code>, and <code>name</code> if you want to name the game on OGS.</p>
+<p><code>/ogs challenge</code> also has <code>opponent</code>, and <code>name</code> if you want to name the game on OGS. <code>/ogs open</code> has the same options, without an opponent.</p>
 
 <h2 id="time">Time controls</h2>
 <div class="scroll"><table>
@@ -133,14 +136,42 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
   <li><strong>Open on OGS</strong> takes your opponent to the game, where they can accept or decline.</li>
   <li><strong>Cancel / decline</strong> closes the challenge. Either player can use it.</li>
   <li>The Discord message doesn't change by itself if the challenge is accepted or closed on OGS.</li>
+  <li>The bot checks OGS for accepted, declined and finished games: about once a minute for live games, and every half hour for correspondence. A challenge left unanswered for over a day is checked hourly. <code>/ogs games</code> and the game board show what it last saw.</li>
+  <li>Only challenges sent through the bot are followed.</li>
   <li>There's a 30-second wait between challenges.</li>
+</ul>
+
+<h2 id="open">Open challenges</h2>
+<ul>
+  <li><code>/ogs open</code> posts a game with a number. Anyone on the server who has linked OGS can take it with <strong>Accept</strong> or <code>/ogs accept</code> and that number.</li>
+  <li>When someone accepts, the bot sends the challenge from your OGS account to theirs and accepts it for them, so the game starts straight away. If that last step fails, they accept on OGS as usual.</li>
+  <li>Nothing is sent to OGS until someone accepts. Your OGS name shows on the post.</li>
+  <li><strong>Withdraw</strong> takes it back. Only you can use it.</li>
+  <li>You can have up to 3 at once on each server. One nobody takes is withdrawn after a day, or a week for correspondence.</li>
+</ul>
+
+<h2 id="admins">For server admins</h2>
+<p>These commands need Manage Server, and only show up for people who have it. You can change who sees them in Server Settings, under Integrations.</p>
+<div class="scroll"><table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>/ogs-admin board</code></td><td>Posts the game board in a <code>channel</code> and keeps it up to date. Running it again with another channel moves the board.</td></tr>
+  <tr><td><code>/ogs-admin results</code></td><td>Posts the result of each finished game in a <code>channel</code>.</td></tr>
+  <tr><td><code>/ogs-admin off</code></td><td>Turns off the board or result posts, picked in <code>feature</code>.</td></tr>
+  <tr><td><code>/ogs-admin settings</code></td><td>Shows which channels the bot posts in.</td></tr>
+</table></div>
+<ul>
+  <li>The board is one message that the bot edits whenever its games change. To keep it in view, put it in a channel where only the bot can post: deny Send Messages to @everyone there.</li>
+  <li>The bot needs View Channel, Send Messages and Embed Links in both channels.</li>
+  <li>Challenges can't be sent or accepted from the board channel, so they don't push the board up.</li>
+  <li>If someone deletes the board message, the bot posts a new one at its next update.</li>
+  <li>Results name both players and the winner, without notifying them.</li>
 </ul>
 
 <h2 id="privacy">Your account and data</h2>
 <ul>
   <li>You sign in on OGS itself, so the bot never sees your password.</li>
-  <li>Linking lets the bot send, cancel and decline challenges from your OGS account when you ask it to. The permission OGS grants is broader than that, but this is all the bot uses it for.</li>
-  <li>It stores your Discord ID, your OGS name and ID, your OGS access (encrypted), your default game, the Discord servers where you can be challenged, and which challenges you sent or received through it.</li>
+  <li>Linking lets the bot send, accept, cancel and decline challenges from your OGS account when you ask it to, including sending your open challenge to whoever accepts it. The permission OGS grants is broader than that, but this is all the bot uses it for.</li>
+  <li>It stores your Discord ID, your OGS name and ID, your OGS access (encrypted), your default game, the Discord servers where you can be challenged, your open challenges, and which challenges you sent or received through it.</li>
   <li>If you don't send, cancel or decline a challenge for 30 days, your sign-in runs out, and you'll need to run <code>/ogs link</code> again to send one. Others can still challenge you.</li>
   <li><code>/ogs unlink</code> deletes all of that and asks OGS to end the bot's access. Challenges that are still open stay open on OGS, and the bot's messages stay in Discord. The Cancel / decline button on them stops working for both players.</li>
   <li>To switch to a different OGS account, just run <code>/ogs link</code> again. That keeps your other settings.</li>

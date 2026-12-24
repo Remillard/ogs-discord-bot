@@ -8,11 +8,15 @@ import aiohttp
 import discord
 from discord.ext import commands
 
+from .admin import AdminCog
+from .board import Boards
 from .commands import CloseButton, OGSCog
 from .config import Config
 from .db import Database
 from .oauth_server import OAuthServer
+from .open_challenges import OpenButton
 from .ogs import OGSClient
+from .poller import GamePoller
 from .token_cipher import TokenCipher
 
 log = logging.getLogger(__name__)
@@ -37,8 +41,15 @@ class OGSBot(commands.Bot):
             cfg.ogs_client_secret,
             cfg.ogs_redirect_uri,
         )
-        await self.add_cog(OGSCog(self))
-        self.add_dynamic_items(CloseButton)  # handles buttons posted before a restart
+        self.boards = Boards(self)
+        ogs_cog = OGSCog(self)
+        await self.add_cog(ogs_cog)
+        await self.add_cog(AdminCog(self))
+        self.poller = GamePoller(
+            self.db, self.ogs, ogs_cog.token_for, self.boards, wait_ready=self.wait_until_ready
+        )
+        self.poller.start()
+        self.add_dynamic_items(CloseButton, OpenButton)  # buttons posted before a restart
 
         self.oauth_server = OAuthServer(
             self.db,
@@ -83,6 +94,8 @@ class OGSBot(commands.Bot):
         self.online = False
 
     async def close(self) -> None:
+        if hasattr(self, "poller"):
+            await self.poller.stop()
         if hasattr(self, "oauth_server"):
             await self.oauth_server.stop()
         if hasattr(self, "http_session"):

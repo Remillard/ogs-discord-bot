@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import time
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import List, Optional, Set, Tuple
 
 from .ogs import TokenSet
 from .settings import GamePrefs
@@ -67,6 +67,38 @@ class Challenge:
     opponent_id: int
     channel_id: Optional[int]
     guild_id: Optional[int]
+    summary: Optional[str] = None  # short description of the game, for game lists
+    state: str = "pending"  # pending or underway; see ogsbot/games.py
+    checked_at: Optional[float] = None  # when its state was last fetched from OGS
+    speed: Optional[str] = None  # blitz, rapid, live or correspondence; sets how often
+
+
+@dataclass(frozen=True)
+class GuildSettings:
+    guild_id: int
+    board_channel_id: Optional[int] = None
+    board_message_id: Optional[int] = None
+    results_channel_id: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class OpenChallenge:
+    """A game offered to anyone on a server, kept by the bot until someone accepts."""
+
+    open_id: int  # also the number people type in /ogs accept
+    guild_id: int
+    challenger_id: int  # who offered it; the challenge is sent from their account
+    channel_id: Optional[int]
+    message_id: Optional[int]
+    prefs: GamePrefs
+    name: Optional[str]
+    created_at: float
+
+
+_CHALLENGE_COLUMNS = (
+    "challenge_id, game_id, challenger_id, opponent_id, channel_id, guild_id,"
+    " summary, state, checked_at, speed"
+)
 
 
 def _add_guilds(conn: sqlite3.Connection, home_guild_id: Optional[int]) -> None:
@@ -98,8 +130,44 @@ def _add_guilds(conn: sqlite3.Connection, home_guild_id: Optional[int]) -> None:
         )
 
 
+def _track_games(conn: sqlite3.Connection, home_guild_id: Optional[int]) -> None:
+    """Version 2: keep each challenge's state, speed and a short description."""
+    conn.execute("ALTER TABLE challenges ADD COLUMN summary TEXT")
+    conn.execute("ALTER TABLE challenges ADD COLUMN state TEXT NOT NULL DEFAULT 'pending'")
+    conn.execute("ALTER TABLE challenges ADD COLUMN checked_at REAL")
+    conn.execute("ALTER TABLE challenges ADD COLUMN speed TEXT")
+
+
+def _add_guild_settings(conn: sqlite3.Connection, home_guild_id: Optional[int]) -> None:
+    """Version 3: per-server channels for the game board and results."""
+    conn.execute(
+        """CREATE TABLE guild_settings (
+            guild_id           INTEGER PRIMARY KEY,
+            board_channel_id   INTEGER,
+            board_message_id   INTEGER,
+            results_channel_id INTEGER
+        )"""
+    )
+
+
+def _add_open_challenges(conn: sqlite3.Connection, home_guild_id: Optional[int]) -> None:
+    """Version 4: games offered to anyone on a server."""
+    conn.execute(
+        """CREATE TABLE open_challenges (
+            open_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id      INTEGER NOT NULL,
+            challenger_id INTEGER NOT NULL,
+            channel_id    INTEGER,
+            message_id    INTEGER,
+            prefs         TEXT NOT NULL,
+            name          TEXT,
+            created_at    REAL NOT NULL
+        )"""
+    )
+
+
 # Each entry moves the database up one version (PRAGMA user_version). Only append.
-_MIGRATIONS = [_add_guilds]
+_MIGRATIONS = [_add_guilds, _track_games, _add_guild_settings, _add_open_challenges]
 
 
 class Database:
@@ -201,6 +269,9 @@ class Database:
             for table in ("accounts", "availability", "prefs", "oauth_states"):
                 self.conn.execute(f"DELETE FROM {table} WHERE discord_id = ?", (discord_id,))
             self.conn.execute(
+                "DELETE FROM open_challenges WHERE challenger_id = ?", (discord_id,)
+            )
+            self.conn.execute(
                 "DELETE FROM challenges WHERE challenger_id = ? OR opponent_id = ?",
                 (discord_id, discord_id),
             )
@@ -292,8 +363,8 @@ class Database:
     def record_challenge(self, challenge: Challenge) -> None:
         with self.conn:
             self.conn.execute(
-                "INSERT OR REPLACE INTO challenges (challenge_id, game_id, challenger_id,"
-                " opponent_id, channel_id, guild_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                f"INSERT OR REPLACE INTO challenges ({_CHALLENGE_COLUMNS}, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     challenge.challenge_id,
                     challenge.game_id,
@@ -301,14 +372,17 @@ class Database:
                     challenge.opponent_id,
                     challenge.channel_id,
                     challenge.guild_id,
+                    challenge.summary,
+                    challenge.state,
+                    challenge.checked_at,
+                    challenge.speed,
                     time.time(),
                 ),
             )
 
     def get_challenge(self, challenge_id: int) -> Optional[Challenge]:
         row = self.conn.execute(
-            "SELECT challenge_id, game_id, challenger_id, opponent_id, channel_id, guild_id"
-            " FROM challenges WHERE challenge_id = ?",
+            f"SELECT {_CHALLENGE_COLUMNS} FROM challenges WHERE challenge_id = ?",
             (challenge_id,),
         ).fetchone()
         return Challenge(**dict(row)) if row else None
@@ -318,3 +392,160 @@ class Database:
             self.conn.execute(
                 "DELETE FROM challenges WHERE challenge_id = ?", (challenge_id,)
             )
+
+    def list_games(self, guild_id: int, states: Tuple[str, ...]) -> List[Challenge]:
+        """Return a server's challenges in the given states, oldest first."""
+        marks = ", ".join("?" * len(states))
+        rows = self.conn.execute(
+            f"SELECT {_CHALLENGE_COLUMNS} FROM challenges"
+            f" WHERE guild_id = ? AND state IN ({marks}) ORDER BY created_at",
+            (guild_id, *states),
+        ).fetchall()
+        return [Challenge(**dict(row)) for row in rows]
+
+    def list_tracked(self, states: Tuple[str, ...]) -> List[Tuple[Challenge, float]]:
+        """Return every server's challenges in the given states, with when each was sent."""
+        marks = ", ".join("?" * len(states))
+        rows = self.conn.execute(
+            f"SELECT {_CHALLENGE_COLUMNS}, created_at FROM challenges WHERE state IN ({marks})",
+            states,
+        ).fetchall()
+        result = []
+        for row in rows:
+            fields = dict(row)
+            created_at = fields.pop("created_at")
+            result.append((Challenge(**fields), created_at))
+        return result
+
+    def set_game_state(self, challenge_id: int, state: str, checked_at: float) -> None:
+        with self.conn:
+            self.conn.execute(
+                "UPDATE challenges SET state = ?, checked_at = ? WHERE challenge_id = ?",
+                (state, checked_at, challenge_id),
+            )
+
+    def guilds_with_challenges(self, discord_id: int) -> Set[int]:
+        """Return the servers where a person sent or received a challenge still stored."""
+        rows = self.conn.execute(
+            "SELECT DISTINCT guild_id FROM challenges WHERE guild_id IS NOT NULL"
+            " AND (challenger_id = ? OR opponent_id = ?)"
+            " UNION SELECT guild_id FROM open_challenges WHERE challenger_id = ?",
+            (discord_id, discord_id, discord_id),
+        ).fetchall()
+        return {row["guild_id"] for row in rows}
+
+    # Open challenges
+
+    def create_open(
+        self, guild_id: int, challenger_id: int, prefs: GamePrefs, name: Optional[str]
+    ) -> int:
+        with self.conn:
+            cursor = self.conn.execute(
+                "INSERT INTO open_challenges (guild_id, challenger_id, prefs, name, created_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (guild_id, challenger_id, json.dumps(prefs.to_dict()), name, time.time()),
+            )
+        return cursor.lastrowid
+
+    def set_open_message(self, open_id: int, channel_id: int, message_id: int) -> None:
+        with self.conn:
+            self.conn.execute(
+                "UPDATE open_challenges SET channel_id = ?, message_id = ? WHERE open_id = ?",
+                (channel_id, message_id, open_id),
+            )
+
+    @staticmethod
+    def _open_from_row(row: sqlite3.Row) -> OpenChallenge:
+        fields = dict(row)
+        fields["prefs"] = GamePrefs.from_dict(json.loads(fields["prefs"]))
+        return OpenChallenge(**fields)
+
+    def get_open(self, open_id: int) -> Optional[OpenChallenge]:
+        row = self.conn.execute(
+            "SELECT * FROM open_challenges WHERE open_id = ?", (open_id,)
+        ).fetchone()
+        return self._open_from_row(row) if row else None
+
+    def list_open(self, guild_id: Optional[int] = None) -> List[OpenChallenge]:
+        """Return one server's open challenges, or every server's, oldest first."""
+        rows = self.conn.execute(
+            "SELECT * FROM open_challenges WHERE ? IS NULL OR guild_id = ? ORDER BY open_id",
+            (guild_id, guild_id),
+        ).fetchall()
+        return [self._open_from_row(row) for row in rows]
+
+    def count_open(self, guild_id: int, challenger_id: int) -> int:
+        row = self.conn.execute(
+            "SELECT COUNT(*) FROM open_challenges WHERE guild_id = ? AND challenger_id = ?",
+            (guild_id, challenger_id),
+        ).fetchone()
+        return row[0]
+
+    def take_open(self, open_id: int) -> Optional[OpenChallenge]:
+        """Remove an open challenge and return it, or None if it's already gone.
+
+        Whoever gets it back has it to themselves; put_back_open() undoes this.
+        """
+        with self.conn:
+            found = self.get_open(open_id)
+            self.conn.execute("DELETE FROM open_challenges WHERE open_id = ?", (open_id,))
+        return found
+
+    def put_back_open(self, item: OpenChallenge) -> None:
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO open_challenges VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    item.open_id,
+                    item.guild_id,
+                    item.challenger_id,
+                    item.channel_id,
+                    item.message_id,
+                    json.dumps(item.prefs.to_dict()),
+                    item.name,
+                    item.created_at,
+                ),
+            )
+
+    # Server settings
+
+    def get_guild_settings(self, guild_id: int) -> GuildSettings:
+        row = self.conn.execute(
+            "SELECT * FROM guild_settings WHERE guild_id = ?", (guild_id,)
+        ).fetchone()
+        return GuildSettings(**dict(row)) if row else GuildSettings(guild_id)
+
+    def set_board(
+        self, guild_id: int, channel_id: Optional[int], message_id: Optional[int]
+    ) -> None:
+        self._update_guild(guild_id, board_channel_id=channel_id, board_message_id=message_id)
+
+    def set_results_channel(self, guild_id: int, channel_id: Optional[int]) -> None:
+        self._update_guild(guild_id, results_channel_id=channel_id)
+
+    def _update_guild(self, guild_id: int, **columns: Optional[int]) -> None:
+        assignments = ", ".join(f"{name} = ?" for name in columns)  # names are ours
+        with self.conn:
+            self.conn.execute("INSERT OR IGNORE INTO guild_settings (guild_id) VALUES (?)", (guild_id,))
+            self.conn.execute(
+                f"UPDATE guild_settings SET {assignments} WHERE guild_id = ?",
+                (*columns.values(), guild_id),
+            )
+
+    def forget_channel(self, channel_id: int) -> None:
+        """Stop using a channel that was deleted."""
+        with self.conn:
+            self.conn.execute(
+                "UPDATE guild_settings SET board_channel_id = NULL, board_message_id = NULL"
+                " WHERE board_channel_id = ?",
+                (channel_id,),
+            )
+            self.conn.execute(
+                "UPDATE guild_settings SET results_channel_id = NULL WHERE results_channel_id = ?",
+                (channel_id,),
+            )
+
+    def delete_guild(self, guild_id: int) -> None:
+        """Forget a server's settings, once the bot has been removed from it."""
+        with self.conn:
+            self.conn.execute("DELETE FROM guild_settings WHERE guild_id = ?", (guild_id,))

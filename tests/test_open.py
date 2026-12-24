@@ -1,0 +1,235 @@
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from ogsbot.commands import OGSCog
+from ogsbot.db import Database
+from ogsbot.games import PENDING, UNDERWAY, render_games
+from ogsbot.ogs import OGSError, TokenSet
+from ogsbot.open_challenges import (
+    MAX_OPEN_PER_PLAYER,
+    OPEN_MAX_AGE,
+    OpenButton,
+    is_expired,
+    open_text,
+    open_view,
+)
+from ogsbot.poller import GamePoller
+from ogsbot.settings import GamePrefs
+
+GUILD, CHANNEL = 100, 3
+OFFERER, ACCEPTOR, STRANGER = 1, 2, 3
+
+
+class OpenDatabaseTests(unittest.TestCase):
+    def setUp(self):
+        self.db = Database(":memory:")
+        self.addCleanup(self.db.close)
+
+    def test_create_take_and_put_back(self):
+        open_id = self.db.create_open(GUILD, OFFERER, GamePrefs(size=9), "name")
+        item = self.db.get_open(open_id)
+        self.assertEqual((item.prefs.size, item.name, item.challenger_id), (9, "name", OFFERER))
+        self.assertEqual(self.db.count_open(GUILD, OFFERER), 1)
+        self.assertEqual(self.db.take_open(open_id), item)
+        self.assertIsNone(self.db.take_open(open_id))  # only one taker
+        self.db.put_back_open(item)
+        self.assertEqual(self.db.get_open(open_id), item)
+
+    def test_numbers_are_not_reused(self):
+        first = self.db.create_open(GUILD, OFFERER, GamePrefs(), None)
+        self.db.take_open(first)
+        self.assertNotEqual(self.db.create_open(GUILD, OFFERER, GamePrefs(), None), first)
+
+    def test_list_and_unlink(self):
+        self.db.create_open(GUILD, OFFERER, GamePrefs(), None)
+        self.db.create_open(200, OFFERER, GamePrefs(), None)
+        self.db.create_open(GUILD, ACCEPTOR, GamePrefs(), None)
+        self.assertEqual(len(self.db.list_open(GUILD)), 2)
+        self.assertEqual(len(self.db.list_open()), 3)
+        self.assertEqual(self.db.guilds_with_challenges(OFFERER), {GUILD, 200})
+        self.db.delete_user(OFFERER)
+        self.assertEqual([o.challenger_id for o in self.db.list_open()], [ACCEPTOR])
+
+
+class OpenTextTests(unittest.TestCase):
+    def setUp(self):
+        db = Database(":memory:")
+        self.addCleanup(db.close)
+        self.item = db.get_open(db.create_open(GUILD, OFFERER, GamePrefs(), None))
+
+    def test_board_lists_open_first(self):
+        text = render_games([], str, open_challenges=[self.item])
+        self.assertEqual(
+            text,
+            "**Open: anyone can accept**\n"
+            "**#1** <@1> · 19×19 live, Japanese, unranked · `/ogs accept 1`",
+        )
+
+    def test_message(self):
+        self.assertIn("`/ogs accept 1`", open_text(self.item, "p1"))
+        closed = open_text(self.item, "p1", "Withdrawn.")
+        self.assertTrue(closed.endswith("\n**Withdrawn.**"))
+        self.assertNotIn("/ogs accept", closed)
+
+    def test_expiry(self):
+        self.assertFalse(is_expired(self.item, self.item.created_at + OPEN_MAX_AGE - 1))
+        self.assertTrue(is_expired(self.item, self.item.created_at + OPEN_MAX_AGE + 1))
+        slow = SimpleNamespace(prefs=GamePrefs(time_control="correspondence"),
+                               created_at=self.item.created_at)
+        self.assertFalse(is_expired(slow, self.item.created_at + OPEN_MAX_AGE + 1))
+
+    def test_buttons(self):
+        ids = [b.custom_id for b in open_view(7).children]
+        self.assertEqual(ids, ["ogs:open:accept:7", "ogs:open:withdraw:7"])
+        self.assertTrue(all(b.item.disabled for b in open_view(7, closed=True).children))
+
+
+class OpenCommandTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.db = Database(":memory:")
+        self.addCleanup(self.db.close)
+        for discord_id in (OFFERER, ACCEPTOR):
+            tokens = TokenSet(f"token{discord_id}", "r", 9e12)
+            self.db.save_account(discord_id, discord_id * 10, f"p{discord_id}", tokens)
+        self.ogs = mock.Mock(
+            challenge_player=mock.AsyncMock(return_value={"challenge": 5, "game": 9}),
+            accept_challenge=mock.AsyncMock(),
+            game_url=lambda g: f"https://ogs/game/{g}",
+        )
+        self.boards = mock.Mock(update=mock.AsyncMock(), close_open_message=mock.AsyncMock())
+        self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs, boards=self.boards))
+
+    def interaction(self, user_id, channel_id=CHANNEL):
+        interaction = mock.Mock(guild_id=GUILD, channel_id=channel_id)
+        interaction.user = mock.Mock(id=user_id, mention=f"<@{user_id}>", display_name=f"User{user_id}")
+        interaction.response.send_message = mock.AsyncMock()
+        interaction.response.defer = mock.AsyncMock()
+        interaction.followup.send = mock.AsyncMock()
+        interaction.original_response = mock.AsyncMock(return_value=mock.Mock(id=900))
+        return interaction
+
+    async def offer(self, user_id=OFFERER, **options):
+        interaction = self.interaction(user_id)
+        await self.cog.open.callback(self.cog, interaction, **options)
+        self.cog.challenge_cooldown.release(user_id)
+        return interaction
+
+    async def accept(self, open_id=1, user_id=ACCEPTOR):
+        interaction = self.interaction(user_id)
+        await self.cog.accept.callback(self.cog, interaction, open_id)
+        return interaction
+
+    def reply(self, interaction):
+        sent = interaction.response.send_message.await_args or interaction.followup.send.await_args
+        return sent.args[0]
+
+    async def test_offer_is_posted_and_stored(self):
+        interaction = await self.offer(name="Friendly")
+        text = self.reply(interaction)
+        self.assertIn("**Open challenge #1:** <@1> (**p1**)", text)
+        view = interaction.response.send_message.await_args.kwargs["view"]
+        self.assertEqual(view.children[0].custom_id, "ogs:open:accept:1")
+        item = self.db.get_open(1)
+        self.assertEqual((item.channel_id, item.message_id, item.name), (CHANNEL, 900, "Friendly"))
+        self.boards.update.assert_awaited_once_with(GUILD)
+        self.ogs.challenge_player.assert_not_awaited()  # nothing on OGS yet
+
+    async def test_offer_limit(self):
+        for _ in range(MAX_OPEN_PER_PLAYER):
+            await self.offer()
+        interaction = await self.offer()
+        self.assertIn("already have", self.reply(interaction))
+        self.assertEqual(self.db.count_open(GUILD, OFFERER), MAX_OPEN_PER_PLAYER)
+
+    async def test_offer_needs_a_link_and_another_channel(self):
+        self.assertIn("/ogs link", self.reply(await self.offer(user_id=STRANGER)))
+        self.db.set_board(GUILD, CHANNEL, 55)
+        self.assertIn("game board", self.reply(await self.offer()))
+        self.assertEqual(self.db.list_open(), [])
+        interaction = self.interaction(ACCEPTOR)
+        await self.cog.accept.callback(self.cog, interaction, 1)
+        self.assertIn("game board", self.reply(interaction))
+
+    async def test_accept_starts_the_game(self):
+        await self.offer()
+        interaction = await self.accept()
+        body = self.ogs.challenge_player.await_args.args[2]
+        self.ogs.challenge_player.assert_awaited_once_with("token1", 20, body)
+        self.assertEqual(body["game"]["name"], "p1 vs p2")
+        self.ogs.accept_challenge.assert_awaited_once_with("token2", 5)
+        stored = self.db.get_challenge(5)
+        self.assertEqual((stored.challenger_id, stored.opponent_id, stored.state), (OFFERER, ACCEPTOR, UNDERWAY))
+        self.assertIsNone(self.db.get_open(1))
+        self.assertIn("The game has started on OGS: https://ogs/game/9", self.reply(interaction))
+        self.boards.close_open_message.assert_awaited_once()
+        self.boards.update.assert_awaited_with(GUILD)
+
+    async def test_failed_accept_leaves_a_normal_challenge(self):
+        self.ogs.accept_challenge.side_effect = OGSError(400, "no")
+        await self.offer()
+        with self.assertLogs("ogsbot.commands", "WARNING"):
+            interaction = await self.accept()
+        self.assertEqual(self.db.get_challenge(5).state, PENDING)
+        self.assertIn("accept it on OGS", self.reply(interaction))
+        view = interaction.followup.send.await_args.kwargs["view"]
+        self.assertEqual(view.children[0].custom_id, "ogs:close:5")
+
+    async def test_rejected_challenge_puts_the_offer_back(self):
+        self.ogs.challenge_player.side_effect = OGSError(400, "bad")
+        await self.offer()
+        with self.assertLogs("ogsbot.commands", "WARNING"):
+            await self.accept()
+        self.assertIsNotNone(self.db.get_open(1))
+        self.boards.close_open_message.assert_not_awaited()
+
+    async def test_cant_accept_own_unknown_or_unlinked(self):
+        await self.offer()
+        self.assertIn("your own", self.reply(await self.accept(user_id=OFFERER)))
+        self.assertIn("no open challenge #42", self.reply(await self.accept(open_id=42)))
+        self.assertIn("/ogs link", self.reply(await self.accept(user_id=STRANGER)))
+        self.ogs.challenge_player.assert_not_awaited()
+
+    async def test_only_one_taker(self):
+        await self.offer()
+        await self.accept()
+        self.db.save_account(STRANGER, 30, "p3", TokenSet("token3", "r", 9e12))
+        self.assertIn("no open challenge", self.reply(await self.accept(user_id=STRANGER)))
+        self.assertEqual(self.ogs.challenge_player.await_count, 1)
+
+    async def test_withdraw_only_by_offerer(self):
+        await self.offer()
+        await self.cog.withdraw_open(self.interaction(ACCEPTOR), 1)
+        self.assertIsNotNone(self.db.get_open(1))
+        await self.cog.withdraw_open(self.interaction(OFFERER), 1)
+        self.assertIsNone(self.db.get_open(1))
+        self.assertEqual(self.boards.close_open_message.await_args.args[1], "Withdrawn.")
+
+    async def test_buttons_reach_the_cog(self):
+        await self.offer()
+        interaction = self.interaction(OFFERER)
+        interaction.client.get_cog.side_effect = {"OGSCog": self.cog}.get
+        match = OpenButton.__discord_ui_compiled_template__.fullmatch("ogs:open:withdraw:1")
+        button = await OpenButton.from_custom_id(interaction, None, match)
+        await button.callback(interaction)
+        self.assertIsNone(self.db.get_open(1))
+
+
+class ExpiryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_poller_withdraws_old_offers(self):
+        db = Database(":memory:")
+        self.addCleanup(db.close)
+        old = db.create_open(GUILD, OFFERER, GamePrefs(), None)
+        new = db.create_open(GUILD, OFFERER, GamePrefs(), None)
+        db.conn.execute("UPDATE open_challenges SET created_at = 0 WHERE open_id = ?", (old,))
+        boards = mock.Mock(update=mock.AsyncMock(), close_open_message=mock.AsyncMock())
+        poller = GamePoller(db, mock.Mock(), None, boards)
+        await poller.tick()
+        self.assertIsNone(db.get_open(old))
+        self.assertIsNotNone(db.get_open(new))
+        boards.close_open_message.assert_awaited_once()
+        boards.update.assert_awaited_once_with(GUILD)
+
+
+if __name__ == "__main__":
+    unittest.main()

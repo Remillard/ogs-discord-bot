@@ -21,7 +21,7 @@ class TokenRenewalTests(unittest.IsolatedAsyncioTestCase):
         self.ogs.refresh = mock.AsyncMock(
             return_value=TokenSet("new", "new-refresh", time.time() + 30 * DAY)
         )
-        self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs))
+        self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs, boards=mock.Mock(update=mock.AsyncMock())))
 
     def account(self, days_left):
         self.db.save_account(1, 42, "p", TokenSet("old", "old-refresh", time.time() + days_left * DAY))

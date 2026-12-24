@@ -23,7 +23,7 @@ class AvailabilityTests(unittest.IsolatedAsyncioTestCase):
             challenge_player=mock.AsyncMock(return_value={"challenge": 5, "game": 9}),
             game_url=mock.Mock(return_value="https://example.test/game/9"),
         )
-        self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs))
+        self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs, boards=mock.Mock(update=mock.AsyncMock())))
 
     async def run_command(self, command, user_id, guild_id, **options):
         interaction = mock.Mock(guild_id=guild_id, channel_id=3)

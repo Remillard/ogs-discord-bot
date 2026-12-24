@@ -42,7 +42,7 @@ class ChallengeCommandTests(unittest.IsolatedAsyncioTestCase):
         self.ogs = mock.Mock()
         self.ogs.challenge_player = mock.AsyncMock(return_value={"challenge": 5, "game": 9})
         self.ogs.game_url.return_value = "https://example.test/game/9"
-        self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs))
+        self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs, boards=mock.Mock(update=mock.AsyncMock())))
 
     async def challenge(self, opponent_id=2):
         """Run /ogs challenge as user 1 and return the fake interaction."""

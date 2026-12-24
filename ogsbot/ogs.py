@@ -142,6 +142,18 @@ class OGSClient:
         """Cancel a challenge the token's owner sent, or decline one they received."""
         await self._api("DELETE", f"me/challenges/{int(challenge_id)}", token)
 
+    async def accept_challenge(self, token: str, challenge_id: int) -> Dict[str, Any]:
+        """Accept a challenge the token's owner received (as the OGS web client does)."""
+        return await self._api("POST", f"me/challenges/{int(challenge_id)}/accept", token, {})
+
+    async def get_game(self, game_id: int) -> Dict[str, Any]:
+        """Fetch a game. Works without signing in, even before the challenge is accepted."""
+        return await self._api("GET", f"games/{int(game_id)}")
+
+    async def get_challenge(self, token: str, challenge_id: int) -> Dict[str, Any]:
+        """Fetch a challenge the token's owner sent or received. 404 once it's closed."""
+        return await self._api("GET", f"me/challenges/{int(challenge_id)}", token)
+
     def game_url(self, game_id: int) -> str:
         return f"{self.base_url}/game/{game_id}"
 

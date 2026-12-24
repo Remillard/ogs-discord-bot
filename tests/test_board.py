@@ -1,0 +1,233 @@
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import discord
+
+from ogsbot.admin import AdminCog, everyone_can_post, missing_permissions
+from ogsbot.board import Boards
+from ogsbot.commands import OGSCog
+from ogsbot.db import Challenge, Database, GuildSettings
+from ogsbot.games import UNDERWAY
+from ogsbot.ogs import TokenSet
+
+GUILD, CHANNEL, OTHER_CHANNEL = 100, 7, 8
+
+
+def http_error(cls, status):
+    return cls(mock.Mock(status=status, reason="x"), "x")
+
+
+class FakeChannel:
+    """A channel whose messages can be edited, deleted or missing."""
+
+    def __init__(self, channel_id=CHANNEL):
+        self.id = channel_id
+        self.sent = []
+        self.next_id = 500
+        self.edit = mock.AsyncMock()
+        self.delete = mock.AsyncMock()
+        self.send = mock.AsyncMock(side_effect=self._send)
+
+    async def _send(self, text=None, embed=None, allowed_mentions=None):
+        self.sent.append(embed if embed is not None else (text, allowed_mentions))
+        self.next_id += 1
+        return SimpleNamespace(id=self.next_id)
+
+    def get_partial_message(self, message_id):
+        return SimpleNamespace(
+            edit=lambda **kw: self.edit(message_id, **kw),
+            delete=lambda: self.delete(message_id),
+        )
+
+
+class SettingsTests(unittest.TestCase):
+    def setUp(self):
+        self.db = Database(":memory:")
+        self.addCleanup(self.db.close)
+
+    def test_round_trip(self):
+        self.assertEqual(self.db.get_guild_settings(GUILD), GuildSettings(GUILD))
+        self.db.set_board(GUILD, CHANNEL, 55)
+        self.db.set_results_channel(GUILD, OTHER_CHANNEL)
+        self.assertEqual(self.db.get_guild_settings(GUILD), GuildSettings(GUILD, CHANNEL, 55, OTHER_CHANNEL))
+        self.db.set_board(GUILD, None, None)
+        self.assertEqual(self.db.get_guild_settings(GUILD).results_channel_id, OTHER_CHANNEL)
+
+    def test_deleted_channels_and_servers_are_forgotten(self):
+        self.db.set_board(GUILD, CHANNEL, 55)
+        self.db.set_results_channel(GUILD, CHANNEL)
+        self.db.forget_channel(CHANNEL)
+        self.assertEqual(self.db.get_guild_settings(GUILD), GuildSettings(GUILD))
+        self.db.set_results_channel(GUILD, CHANNEL)
+        self.db.delete_guild(GUILD)
+        self.assertIsNone(self.db.conn.execute("SELECT * FROM guild_settings").fetchone())
+
+    def test_servers_with_a_persons_challenges(self):
+        self.db.record_challenge(Challenge(1, None, 1, 2, 3, GUILD))
+        self.db.record_challenge(Challenge(2, None, 3, 1, 3, 200))
+        self.db.record_challenge(Challenge(3, None, 3, 4, 3, 300))
+        self.assertEqual(self.db.guilds_with_challenges(1), {GUILD, 200})
+
+
+class BoardTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.db = Database(":memory:")
+        self.addCleanup(self.db.close)
+        self.channel = FakeChannel()
+        self.other = FakeChannel(OTHER_CHANNEL)
+        channels = {CHANNEL: self.channel, OTHER_CHANNEL: self.other}
+        self.bot = SimpleNamespace(
+            db=self.db,
+            ogs=mock.Mock(game_url=lambda g: f"https://ogs/game/{g}"),
+            get_channel=channels.get,
+        )
+        self.boards = Boards(self.bot)
+
+    def add_game(self, challenge_id=1):
+        self.db.record_challenge(Challenge(challenge_id, 9, 1, 2, 3, GUILD, state=UNDERWAY))
+
+    async def test_no_board_does_nothing(self):
+        self.add_game()
+        await self.boards.update(GUILD)
+        self.channel.send.assert_not_awaited()
+        self.channel.edit.assert_not_awaited()
+
+    async def test_post_then_edit_only_on_change(self):
+        await self.boards.post(GUILD, self.channel)
+        self.assertEqual(self.db.get_guild_settings(GUILD).board_message_id, 501)
+        await self.boards.update(GUILD)
+        self.channel.edit.assert_not_awaited()  # nothing changed
+        self.add_game()
+        await self.boards.update(GUILD)
+        self.channel.edit.assert_awaited_once()
+        self.assertEqual(self.channel.edit.await_args.args[0], 501)
+        self.assertIn("<@1> vs <@2>", self.channel.edit.await_args.kwargs["embed"].description)
+
+    async def test_deleted_board_is_reposted(self):
+        await self.boards.post(GUILD, self.channel)
+        self.channel.edit.side_effect = http_error(discord.NotFound, 404)
+        self.add_game()
+        await self.boards.update(GUILD)
+        self.assertEqual(len(self.channel.sent), 2)
+        self.assertEqual(self.db.get_guild_settings(GUILD).board_message_id, 502)
+
+    async def test_lost_permission_is_logged_not_raised(self):
+        await self.boards.post(GUILD, self.channel)
+        self.channel.edit.side_effect = http_error(discord.Forbidden, 403)
+        self.add_game()
+        with self.assertLogs("ogsbot.board", "WARNING"):
+            await self.boards.update(GUILD)
+        self.channel.edit.side_effect = None
+        await self.boards.update(GUILD)  # tried again, since it wasn't shown
+        self.assertEqual(self.channel.edit.await_count, 2)
+
+    async def test_moving_the_board_deletes_the_old_one(self):
+        await self.boards.post(GUILD, self.channel)
+        await self.boards.post(GUILD, self.other)
+        self.channel.delete.assert_awaited_once_with(501)
+        self.assertEqual(self.db.get_guild_settings(GUILD).board_channel_id, OTHER_CHANNEL)
+
+    async def test_remove(self):
+        await self.boards.post(GUILD, self.channel)
+        await self.boards.remove(GUILD)
+        self.channel.delete.assert_awaited_once_with(501)
+        self.add_game()
+        await self.boards.update(GUILD)
+        self.channel.edit.assert_not_awaited()
+
+
+class ResultPostTests(unittest.IsolatedAsyncioTestCase):
+    setUp = BoardTests.setUp
+
+    async def test_posts_without_notifying(self):
+        self.db.set_results_channel(GUILD, OTHER_CHANNEL)
+        await self.boards.post_result(GUILD, "result")
+        text, mentions = self.other.sent[0]
+        self.assertEqual(text, "result")
+        self.assertEqual(mentions.to_dict()["parse"], [])
+
+    async def test_no_results_channel(self):
+        await self.boards.post_result(GUILD, "result")
+        await self.boards.post_result(None, "result")
+        self.assertEqual(self.other.sent + self.channel.sent, [])
+
+    async def test_failure_is_logged(self):
+        self.db.set_results_channel(GUILD, OTHER_CHANNEL)
+        self.other.send.side_effect = http_error(discord.Forbidden, 403)
+        with self.assertLogs("ogsbot.board", "WARNING"):
+            await self.boards.post_result(GUILD, "result")
+
+
+class PermissionTests(unittest.TestCase):
+    def test_missing_permissions(self):
+        perms = discord.Permissions(view_channel=True, send_messages=True)
+        channel = mock.Mock(permissions_for=lambda who: perms)
+        self.assertEqual(missing_permissions(channel, None), ["Embed Links"])
+
+    def test_everyone_can_post(self):
+        channel = mock.Mock()
+        channel.permissions_for.return_value = discord.Permissions(send_messages=False)
+        self.assertFalse(everyone_can_post(channel))
+
+    def test_admin_commands_need_manage_server(self):
+        group = AdminCog(SimpleNamespace()).app_command
+        self.assertEqual(group.default_permissions, discord.Permissions(manage_guild=True))
+        self.assertTrue(group.guild_only)
+
+
+class ActionsUpdateTheBoardTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.db = Database(":memory:")
+        self.addCleanup(self.db.close)
+        for discord_id in (1, 2):
+            self.db.save_account(discord_id, discord_id * 10, f"p{discord_id}", TokenSet("a", "r", 9e12))
+            self.db.opt_in(discord_id, GUILD)
+        self.ogs = mock.Mock(challenge_player=mock.AsyncMock(return_value={"challenge": 5, "game": 9}),
+                             revoke_tokens=mock.AsyncMock())
+        self.boards = mock.Mock(update=mock.AsyncMock())
+        self.cog = OGSCog(SimpleNamespace(db=self.db, ogs=self.ogs, boards=self.boards))
+
+    def interaction(self, channel_id=3):
+        interaction = mock.Mock(guild_id=GUILD, channel_id=channel_id)
+        interaction.user = mock.Mock(id=1, mention="<@1>", display_name="One")
+        interaction.response.send_message = mock.AsyncMock()
+        interaction.response.defer = mock.AsyncMock()
+        interaction.followup.send = mock.AsyncMock()
+        return interaction
+
+    async def challenge(self, channel_id=3):
+        opponent = mock.Mock(id=2, bot=False, mention="<@2>", display_name="Two")
+        interaction = self.interaction(channel_id)
+        await self.cog.challenge.callback(self.cog, interaction, opponent)
+        return interaction
+
+    async def test_challenge_updates_the_board(self):
+        await self.challenge()
+        self.boards.update.assert_awaited_once_with(GUILD)
+        self.assertEqual(self.db.get_challenge(5).summary, "19×19 live, Japanese, unranked")
+
+    async def test_no_challenges_in_the_board_channel(self):
+        self.db.set_board(GUILD, CHANNEL, 55)
+        interaction = await self.challenge(channel_id=CHANNEL)
+        self.ogs.challenge_player.assert_not_awaited()
+        self.assertIn("game board", interaction.response.send_message.await_args.args[0])
+
+    async def test_games_reads_only_the_database(self):
+        await self.challenge()
+        self.ogs.game_url = lambda g: f"https://ogs/game/{g}"
+        interaction = self.interaction()
+        await self.cog.games.callback(self.cog, interaction)
+        embed = interaction.response.send_message.await_args.kwargs["embed"]
+        self.assertIn("<@1> → <@2>", embed.description)
+        self.assertEqual(self.db.get_challenge(5).speed, "live")
+
+    async def test_unlink_updates_boards_with_their_games(self):
+        await self.challenge()
+        self.boards.update.reset_mock()
+        await self.cog.unlink.callback(self.cog, self.interaction())
+        self.boards.update.assert_awaited_once_with(GUILD)
+
+
+if __name__ == "__main__":
+    unittest.main()

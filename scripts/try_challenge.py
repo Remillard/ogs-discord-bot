@@ -90,9 +90,25 @@ async def challenge(ogs: OGSClient, args: argparse.Namespace) -> None:
     if game_id:
         print(f"Game page: {ogs.game_url(game_id)}")
 
+    if challenge_id:
+        # /ogs games counts on this: the challenge is there while open, and 404 after.
+        await show_challenge(ogs, tokens.access_token, challenge_id)
     if args.cancel and challenge_id:
         await ogs.close_challenge(tokens.access_token, challenge_id)
         print("Challenge cancelled.")
+        await show_challenge(ogs, tokens.access_token, challenge_id)
+        if game_id:
+            game = await ogs.get_game(game_id)
+            print(f"Game after cancelling: started={game.get('started')}, ended={game.get('ended')}")
+
+
+async def show_challenge(ogs: OGSClient, token: str, challenge_id: int) -> None:
+    try:
+        data = await ogs.get_challenge(token, challenge_id)
+    except OGSError as exc:
+        print(f"Looking up the challenge: {exc.status} (expected 404 once it's closed)")
+        return
+    print(f"Looking up the challenge: found, keys {sorted(data)}")
 
 
 async def main() -> None:

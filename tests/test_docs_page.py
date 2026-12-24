@@ -4,6 +4,7 @@ import re
 import unittest
 from pathlib import Path
 
+from ogsbot.admin import AdminCog
 from ogsbot.commands import OGSCog
 from ogsbot.settings import CHALLENGE_COOLDOWN, RULE_LABELS, TIME_CONTROLS, describe_time_control
 from ogsbot.time_control import parse_custom_time
@@ -13,10 +14,11 @@ PAGE = (Path(__file__).parent.parent / "web" / "index.html").read_text(encoding=
 
 class DocsPageTests(unittest.TestCase):
     def test_every_command_and_option_is_listed(self):
-        for command in OGSCog.__cog_app_commands__:
-            self.assertIn(f"<code>/ogs {command.name}</code>", PAGE)
-            for option in command.parameters:
-                self.assertIn(f"<code>{option.name}</code>", PAGE)
+        for group, cog in (("ogs", OGSCog), ("ogs-admin", AdminCog)):
+            for command in cog.__cog_app_commands__:
+                self.assertIn(f"<code>/{group} {command.name}</code>", PAGE)
+                for option in command.parameters:
+                    self.assertIn(f"<code>{option.name}</code>", PAGE)
 
     def test_presets_and_rules_match(self):
         for name in TIME_CONTROLS:
