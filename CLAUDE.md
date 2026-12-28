@@ -44,17 +44,18 @@ user prefers to take server changes one step at a time, with each explained.
   should be Full (strict); not confirmed.
 - **Certificate:** Cloudflare origin certificate in `/etc/ssl/nigiri.cc/`
   (root only). Only Cloudflare trusts it, so the proxy must stay on.
-- **nginx:** `sites-available/nigiri.cc` forwards only `/oauth/callback` to
-  `127.0.0.1:8080`, with access logging off because the URL carries the OAuth
-  code; everything else is 404. `sites-available/catchall` refuses the bare IP
+- **nginx:** `sites-available/nigiri.cc` serves the help page at `/` from
+  `/opt/ogsbot/web`, so a pull updates it, and forwards `/oauth/callback` and
+  `/status` to `127.0.0.1:8080`. Access logging is off for `/oauth/callback`,
+  because the URL carries the OAuth code. Everything else is 404. `sites-available/catchall` refuses the bare IP
   and unknown hostnames. Both are linked from `sites-enabled`.
 
-Tested from outside: `/` gives 404, and `/oauth/callback` gives 502 while the
-bot is stopped.
+Tested from outside: `/` shows the help page, `/status` answers, and
+`/oauth/callback` gives 502 while the bot is stopped.
 
 - `scripts/ogsctl` (added 2026-12-24) wraps these: status, logs [N], follow,
-  up, down, restart, update. On the server it's meant to be linked from
-  `/usr/local/bin/ogsctl` (not done yet).
+  up, down, restart, update. On the server it's linked from
+  `/usr/local/bin/ogsctl`.
 - Logs: `sudo journalctl -u ogsbot -n 50 --no-pager`
 - Update: `sudo git -C /opt/ogsbot pull`, then
   `sudo /opt/ogsbot/.venv/bin/pip install -r /opt/ogsbot/requirements.txt` if
@@ -199,9 +200,9 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   global commands (above). Discord installs bots per server, not per channel,
   and the person needs Manage Server there. The per-server opt-in is done.
 
-## Game board (in progress, decided with the user 2026-12-24)
+## Game board (decided with the user 2026-12-24)
 
-**Built, not deployed yet (steps 1-4, 2026-12-24).**
+**Built 2026-12-24 and deployed.** The handicap options went live 2026-12-28.
 
 - `/ogs games`: an ephemeral embed of this server's games, Underway (with OGS
   link) and Waiting for an answer. Reads the database only. Rendering in
@@ -270,9 +271,9 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   back-off on 429. The OGS realtime socket is a later option. OGS rate limits
   still not looked up.
 
-**Next steps, in order:** deploy step by step (pull, restart; the migrations run by themselves), then set up the board
-and results channels on the user's server and try an open challenge with two
-real accounts.
+**Next steps, in order:** set up the board and results channels on the user's
+server if that isn't done, then try a plain open challenge with two real
+accounts, then a Variable one with stones (note the komi OGS sets).
 
 ## Ideas not yet built
 
