@@ -14,10 +14,15 @@ from ogsbot.open_challenges import (
     open_text,
 )
 from ogsbot.poller import GamePoller
-from ogsbot.settings import GamePrefs
+from ogsbot.settings import VARIABLE, GamePrefs
 
 GUILD, CHANNEL = 100, 3
 OFFERER, ACCEPTOR, STRANGER = 1, 2, 3
+
+
+def pick(value):
+    """What discord.py passes for an option picked from a menu."""
+    return SimpleNamespace(value=value)
 
 
 class OpenDatabaseTests(unittest.TestCase):
@@ -119,9 +124,9 @@ class OpenCommandTests(unittest.IsolatedAsyncioTestCase):
         self.cog.challenge_cooldown.release(user_id)
         return interaction
 
-    async def accept(self, open_id=1, user_id=ACCEPTOR):
+    async def accept(self, open_id=1, user_id=ACCEPTOR, **options):
         interaction = self.interaction(user_id)
-        await self.cog.accept.callback(self.cog, interaction, open_id)
+        await self.cog.accept.callback(self.cog, interaction, open_id, **options)
         return interaction
 
     def reply(self, interaction):
@@ -167,6 +172,49 @@ class OpenCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("The game has started on OGS: https://ogs/game/9", self.reply(interaction))
         self.boards.close_open_message.assert_awaited_once()
         self.boards.update.assert_awaited_with(GUILD)
+
+    def test_only_open_offers_variable(self):
+        def values(command):
+            option = next(p for p in command.parameters if p.name == "handicap")
+            return [c.value for c in option.choices]
+
+        self.assertIn(VARIABLE, values(self.cog.open))
+        for command in (self.cog.accept, self.cog.challenge, self.cog.prefs):
+            self.assertIn("9", values(command))
+            self.assertNotIn(VARIABLE, values(command))
+
+    async def test_variable_handicap(self):
+        text = self.reply(await self.offer(handicap=pick(VARIABLE)))
+        self.assertIn("handicap set by whoever accepts", text)
+        self.assertIn("pick the `handicap`", text)
+        # Without a pick, the offer stays open.
+        self.assertIn("fill in `handicap`", self.reply(await self.accept()))
+        self.assertIsNotNone(self.db.get_open(1))
+        self.ogs.challenge_player.assert_not_awaited()
+
+        interaction = await self.accept(handicap=pick("3"))
+        self.assertEqual(self.ogs.challenge_player.await_args.args[2]["game"]["handicap"], 3)
+        self.assertIn("3-stone handicap", self.db.get_challenge(5).summary)
+        self.assertIn("They picked: 3-stone handicap.", self.reply(interaction))
+
+    async def test_variable_can_be_even(self):
+        await self.offer(handicap=pick(VARIABLE))
+        await self.accept(handicap=pick("none"))
+        self.assertEqual(self.ogs.challenge_player.await_args.args[2]["game"]["handicap"], 0)
+
+    async def test_rejected_variable_offer_stays_variable(self):
+        self.ogs.challenge_player.side_effect = OGSError(400, "bad")
+        await self.offer(handicap=pick(VARIABLE))
+        with self.assertLogs("ogsbot.commands", "WARNING"):
+            await self.accept(handicap=pick("3"))
+        self.assertEqual(self.db.get_open(1).prefs.handicap, VARIABLE)
+
+    async def test_cant_change_a_set_handicap(self):
+        await self.offer(handicap=pick("2"))
+        self.assertIn("already set (2-stone handicap)", self.reply(await self.accept(handicap=pick("9"))))
+        self.assertIsNotNone(self.db.get_open(1))
+        await self.accept()
+        self.assertEqual(self.ogs.challenge_player.await_args.args[2]["game"]["handicap"], 2)
 
     async def test_failed_accept_leaves_a_normal_challenge(self):
         self.ogs.accept_challenge.side_effect = OGSError(400, "no")

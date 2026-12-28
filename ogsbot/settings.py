@@ -24,7 +24,14 @@ CHALLENGE_COOLDOWN = 30
 BOARD_SIZES: Tuple[int, ...] = (9, 13, 19)
 RULES: Tuple[str, ...] = ("japanese", "chinese", "aga", "korean", "nz", "ing")
 COLORS: Tuple[str, ...] = ("automatic", "random", "black", "white")
-HANDICAPS: Tuple[str, ...] = ("none", "auto")
+
+# OGS takes up to 9 stones in ranked games and 36 in unranked ones. Stopping at 9
+# keeps every choice valid for both.
+MAX_HANDICAP = 9
+STONES: Tuple[str, ...] = tuple(str(n) for n in range(1, MAX_HANDICAP + 1))
+# Only for open challenges: whoever accepts picks one of the others.
+VARIABLE = "variable"
+HANDICAPS: Tuple[str, ...] = ("none", "auto", *STONES, VARIABLE)
 
 RULE_LABELS: Dict[str, str] = {
     "japanese": "Japanese",
@@ -103,6 +110,12 @@ class GamePrefs:
             raise ValueError(f"Color must be one of {COLORS}")
         if self.handicap not in HANDICAPS:
             raise ValueError(f"Handicap must be one of {HANDICAPS}")
+        if self.color == "random" and self.handicap in (*STONES, VARIABLE):
+            # Black gets the stones, so this would give them to either player by chance.
+            raise ValueError(
+                "Handicap stones go to Black, so they don't work with a random color. "
+                "Set `color` to Black, White or Automatic."
+            )
 
     def with_overrides(self, **overrides: Any) -> "GamePrefs":
         """Return a copy with every non-None override applied."""
@@ -161,6 +174,17 @@ def build_time_control(prefs: GamePrefs, pause_on_weekends: bool = False) -> Dic
     return params
 
 
+def _ogs_handicap(handicap: str) -> int:
+    """The OGS value: 0 for an even game, -1 for automatic, otherwise the stones."""
+    if handicap == VARIABLE:
+        raise ValueError("The handicap has to be picked before the challenge is sent.")
+    if handicap == "none":
+        return 0
+    if handicap == "auto":
+        return -1
+    return int(handicap)
+
+
 def build_challenge(prefs: GamePrefs, name: str) -> Dict[str, Any]:
     """Build the JSON body for POST /api/v1/players/{id}/challenge."""
     prefs.validate()
@@ -171,7 +195,7 @@ def build_challenge(prefs: GamePrefs, name: str) -> Dict[str, Any]:
         "ranked": prefs.ranked,
         "width": prefs.size,
         "height": prefs.size,
-        "handicap": -1 if prefs.handicap == "auto" else 0,
+        "handicap": _ogs_handicap(prefs.handicap),
         "komi_auto": "automatic",
         "disable_analysis": False,
         "initial_state": None,
@@ -205,12 +229,21 @@ def describe_color(color: str, player: str = "you") -> str:
     return f"{player} {verb} {color.title()}"
 
 
+def describe_handicap(handicap: str) -> str:
+    if handicap == "none":
+        return "even game"
+    if handicap == "auto":
+        return "automatic handicap"
+    if handicap == VARIABLE:
+        return "handicap set by whoever accepts"
+    return f"{handicap}-stone handicap"
+
+
 def describe_prefs(prefs: GamePrefs, player: str = "you") -> str:
-    handicap = "automatic handicap" if prefs.handicap == "auto" else "even game"
     return (
         f"{prefs.size}×{prefs.size}, {RULE_LABELS[prefs.rules]} rules, "
         f"{prefs.time_control} ({describe_params(time_params(prefs))}), "
-        f"{'ranked' if prefs.ranked else 'unranked'}, {handicap}, "
+        f"{'ranked' if prefs.ranked else 'unranked'}, {describe_handicap(prefs.handicap)}, "
         f"{describe_color(prefs.color, player)}"
     )
 
@@ -228,8 +261,8 @@ def summarize_prefs(prefs: GamePrefs, player: str) -> str:
         RULE_LABELS[prefs.rules],
         "ranked" if prefs.ranked else "unranked",
     ]
-    if prefs.handicap == "auto":
-        parts.append("automatic handicap")
+    if prefs.handicap != "none":
+        parts.append(describe_handicap(prefs.handicap))
     parts.append(describe_color(prefs.color, player))
     return ", ".join(parts)
 

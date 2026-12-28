@@ -77,7 +77,7 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
   <tr><td><code>/ogs prefs</code></td><td>Shows your default game, or changes the options you fill in.</td></tr>
   <tr><td><code>/ogs challenge</code></td><td>Challenges someone on this Discord server. They need to have linked too, and be available there.</td></tr>
   <tr><td><code>/ogs open</code></td><td>Offers a game that anyone on this server can accept.</td></tr>
-  <tr><td><code>/ogs accept</code></td><td>Accepts an open challenge, by its <code>number</code>.</td></tr>
+  <tr><td><code>/ogs accept</code></td><td>Accepts an open challenge, by its <code>number</code>. If its handicap is variable, you also pick the <code>handicap</code>.</td></tr>
   <tr><td><code>/ogs withdraw</code></td><td>Withdraws an open challenge you offered.</td></tr>
   <tr><td><code>/ogs games</code></td><td>Lists this server's open challenges, games underway (with links to watch them on OGS), and challenges still waiting for an answer.</td></tr>
 </table></div>
@@ -104,9 +104,10 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
   <tr><td><code>custom_time</code></td><td>Your own time control, <a href="#custom">typed in</a></td><td>None</td></tr>
   <tr><td><code>ranked</code></td><td>True or False</td><td>False</td></tr>
   <tr><td><code>color</code></td><td>Automatic, Random, Black, White: the color of whoever sends or offers the game</td><td>Automatic</td></tr>
-  <tr><td><code>handicap</code></td><td>Even game, or automatic by rank</td><td>Even game</td></tr>
+  <tr><td><code>handicap</code></td><td>Even game, automatic by rank, or 1 to 9 stones. <code>/ogs open</code> also has <a href="#open">Variable</a></td><td>Even game</td></tr>
 </table></div>
 <p><code>/ogs challenge</code> also has <code>opponent</code>, and <code>name</code> if you want to name the game on OGS. <code>/ogs open</code> has the same options, without an opponent.</p>
+<p>Handicap stones go to Black, so they can't be combined with a random color. With 1 stone, Black just plays first, with little or no komi. OGS sets the komi.</p>
 
 <h2 id="time">Time controls</h2>
 <div class="scroll"><table>
@@ -146,6 +147,7 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
 <ul>
   <li><code>/ogs open</code> posts a one-line offer with a number, and adds it to the game board. Anyone on the server who has linked OGS can take it with <code>/ogs accept</code> and that number.</li>
   <li>The color you pick is yours. If you offer a game as White, whoever accepts plays Black.</li>
+  <li>Set <code>handicap</code> to <strong>Variable</strong> to let whoever accepts pick it: even game, automatic, or 1 to 9 stones. The game starts with what they pick, without asking you. The stones go to Black, so offer the game as White to give them, or as Black to receive them.</li>
   <li>When someone accepts, the bot sends the challenge from your OGS account to theirs and accepts it for them, so the game starts straight away. If that last step fails, they accept on OGS as usual.</li>
   <li>Nothing is sent to OGS until someone accepts. Your OGS name shows on the post.</li>
   <li><code>/ogs withdraw</code> and the number takes it back.</li>

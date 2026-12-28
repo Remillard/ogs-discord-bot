@@ -29,7 +29,7 @@ bot only sets them up.
 | `/ogs prefs [options]` | Show or change your default game |
 | `/ogs challenge @player [options]` | Challenge a linked player |
 | `/ogs open [options]` | Offer a game anyone on this server can accept |
-| `/ogs accept N` | Accept open challenge number N |
+| `/ogs accept N [handicap]` | Accept open challenge number N, picking the handicap if it's variable |
 | `/ogs withdraw N` | Withdraw your open challenge number N |
 | `/ogs games` | List open challenges, games underway and challenges waiting for an answer, on this server |
 
@@ -41,6 +41,10 @@ Server admins (Manage Server) also get:
 | `/ogs-admin results #channel` | Post game results there |
 | `/ogs-admin off board\|results` | Turn either off |
 | `/ogs-admin settings` | Show the channels in use |
+
+`handicap` is an even game, automatic by rank, or 1 to 9 stones, which go to
+Black. Stones can't be combined with a random color. `/ogs open` also has
+Variable, which leaves the handicap to whoever accepts.
 
 Time control presets live in `ogsbot/settings.py` (`TIME_CONTROLS`):
 blitz, rapid, live and correspondence. Times are in seconds.

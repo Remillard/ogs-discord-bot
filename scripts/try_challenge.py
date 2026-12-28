@@ -33,7 +33,7 @@ from dotenv import load_dotenv
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ogsbot.ogs import OGSClient, OGSError, TokenSet, parse_challenge_response  # noqa: E402
-from ogsbot.settings import GamePrefs, build_challenge  # noqa: E402
+from ogsbot.settings import STONES, GamePrefs, build_challenge  # noqa: E402
 
 TOKEN_FILE = Path(__file__).resolve().parent.parent / ".ogs_token.json"
 
@@ -70,7 +70,7 @@ async def login(ogs: OGSClient) -> None:
 
 
 async def challenge(ogs: OGSClient, args: argparse.Namespace) -> None:
-    prefs = GamePrefs(size=args.size, time_control=args.time_control)
+    prefs = GamePrefs(size=args.size, time_control=args.time_control, handicap=args.handicap)
     body = build_challenge(prefs, "API test")
 
     if not TOKEN_FILE.exists():
@@ -123,12 +123,13 @@ async def main() -> None:
     ch.add_argument("opponent", help="OGS username to challenge")
     ch.add_argument("--size", type=int, default=9, choices=(9, 13, 19))
     ch.add_argument("--time-control", default="correspondence")
+    ch.add_argument("--handicap", default="none", choices=("none", "auto", *STONES))
     ch.add_argument("--dry-run", action="store_true", help="Print the request body only")
     ch.add_argument("--cancel", action="store_true", help="Cancel the challenge right after creating it")
     args = parser.parse_args()
 
     if args.command == "challenge" and args.dry_run:
-        prefs = GamePrefs(size=args.size, time_control=args.time_control)
+        prefs = GamePrefs(size=args.size, time_control=args.time_control, handicap=args.handicap)
         print(json.dumps(build_challenge(prefs, "API test"), indent=2))
         return
 

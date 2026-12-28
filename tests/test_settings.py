@@ -3,7 +3,9 @@ import unittest
 from ogsbot.ogs import parse_challenge_response
 from ogsbot.settings import (
     GamePrefs,
+    VARIABLE,
     build_challenge,
+    describe_prefs,
     describe_time_control,
 )
 from ogsbot.time_control import format_duration
@@ -46,6 +48,27 @@ class ChallengeBodyTests(unittest.TestCase):
     def test_handicap(self):
         self.assertEqual(build_challenge(GamePrefs(handicap="auto"), "x")["game"]["handicap"], -1)
         self.assertEqual(build_challenge(GamePrefs(), "x")["game"]["handicap"], 0)
+
+    def test_handicap_stones(self):
+        for stones in range(1, 10):
+            prefs = GamePrefs(handicap=str(stones))
+            self.assertEqual(build_challenge(prefs, "x")["game"]["handicap"], stones)
+            self.assertEqual(GamePrefs.from_dict(prefs.to_dict()), prefs)
+        self.assertIn("3-stone handicap", describe_prefs(GamePrefs(handicap="3")))
+        for bad in ("0", "10", "-1", 3):
+            with self.assertRaises(ValueError):
+                GamePrefs().with_overrides(handicap=bad)
+
+    def test_stones_need_a_known_color(self):
+        for handicap in ("3", VARIABLE):
+            with self.assertRaisesRegex(ValueError, "random color"):
+                GamePrefs(color="random").with_overrides(handicap=handicap)
+        for handicap in ("none", "auto"):
+            GamePrefs(color="random").with_overrides(handicap=handicap)
+
+    def test_variable_handicap_is_never_sent(self):
+        with self.assertRaises(ValueError):
+            build_challenge(GamePrefs(handicap=VARIABLE), "x")
 
     def test_name_truncated(self):
         body = build_challenge(GamePrefs(), "n" * 200)

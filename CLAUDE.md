@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-16)
 
-- First version written. 153 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. 161 unit tests pass (`.venv/bin/python -m unittest`).
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. A
@@ -104,6 +104,15 @@ bot is stopped.
 - Table changes go in `_MIGRATIONS` (`ogsbot/db.py`), tracked by
   `PRAGMA user_version`. `SCHEMA` is version 0 and stays as it is.
 - Default game: 19x19, Japanese, live, unranked, color automatic, even game.
+- Handicap (2026-12-28): even, auto or 1-9 stones, komi always automatic. The
+  cap of 9 is OGS's ranked limit (its web client offers up to 36 unranked).
+  Stones or Variable with a random color are refused, since Black gets the
+  stones. `variable` is only offered in `/ogs open`; the acceptor must give
+  `handicap` in `/ogs accept N`, and can't on other offers. No confirmation by
+  the offerer (user agreed). Prefs are JSON, so no migration.
+  With automatic color, OGS gives Black to the weaker player and applies the
+  handicap (user has seen this in past games). **Not checked yet:** the komi
+  OGS sets for a stone count sent through the bot.
 - Single process: discord.py bot plus an aiohttp web server for
   `/oauth/callback`; SQLite storage (`ogsbot/db.py`).
 - Token encryption (`ogsbot/token_cipher.py`, Fernet) is on when
@@ -267,6 +276,17 @@ real accounts.
 
 ## Ideas not yet built
 
+**Small open challenge numbers (planned 2026-12-24; on hold until accepting has
+been tested for real).** Today `open_id` is one AUTOINCREMENT counter for every
+server, so numbers only grow. Plan the user liked: keep `open_id` internal
+(database key, old buttons, logs) and add a per-server `number` for people.
+A new offer takes the smallest free number; a closed offer (taken, withdrawn,
+expired) holds its number for an hour, so a stale board or message can't
+accept a different game. Migration 5: `number` and `closed_at` on
+`open_challenges`, closed rows kept and purged by the poller after the hour,
+UNIQUE (guild_id, number), existing offers keep number = open_id. Unlink still
+deletes closed rows too. The hour was picked by Claude.
+
 `/ogs cancel` command; named
 custom times; challenging OGS players who aren't on the Discord server;
 autocomplete for OGS usernames.
@@ -286,8 +306,8 @@ Suggested by Claude on 2026-12-14, not decided:
   tournament state; OGS only hosts the games.
 - Reusable: OGS links, `TIME_CONTROLS`, game names, fixed colors, SQLite.
 - Needed first: token refresh and challenge sending moved out of `OGSCog` into
-  a shared service; explicit handicap and komi in `build_challenge` (today only
-  even or OGS automatic); organizer permissions.
+  a shared service; explicit komi in `build_challenge` (today only
+  OGS automatic); organizer permissions.
 - Pairing engine as pure Python with no Discord or OGS calls, so it can be
   tested with simulated events (weighted matching, e.g. `networkx`).
 - Pairings start as an organizer-only draft, get edited, then are published.

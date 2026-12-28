@@ -14,7 +14,7 @@ from typing import Any, Optional
 import discord
 
 from .db import OpenChallenge
-from .settings import summarize_prefs, time_params
+from .settings import VARIABLE, summarize_prefs, time_params
 
 # Most open challenges one person can have on a server at once.
 MAX_OPEN_PER_PLAYER = 3
@@ -40,7 +40,8 @@ def open_text(item: OpenChallenge, ogs_username: Optional[str], note: Optional[s
     )
     if note:
         return f"{text} **{note}**"
-    return f"{text} Take it with `/ogs accept {item.open_id}`."
+    pick = " and pick the `handicap`" if item.prefs.handicap == VARIABLE else ""
+    return f"{text} Take it with `/ogs accept {item.open_id}`{pick}."
 
 
 class OpenButton(

@@ -26,10 +26,13 @@ from .settings import (
     COLORS,
     CUSTOM,
     RULE_LABELS,
+    STONES,
     TIME_CONTROLS,
+    VARIABLE,
     GamePrefs,
     build_challenge,
     describe_defaults,
+    describe_handicap,
     describe_prefs,
     describe_time_control,
     summarize_prefs,
@@ -75,6 +78,12 @@ COLOR_CHOICES = [app_commands.Choice(name=c.title(), value=c) for c in COLORS]
 HANDICAP_CHOICES = [
     app_commands.Choice(name="Even game", value="none"),
     app_commands.Choice(name="Automatic (by rank)", value="auto"),
+    *(app_commands.Choice(name=f"{n} stone{'' if n == '1' else 's'}", value=n) for n in STONES),
+]
+# Only /ogs open has this one: in a direct challenge, the sender picks.
+OPEN_HANDICAP_CHOICES = [
+    *HANDICAP_CHOICES,
+    app_commands.Choice(name="Variable: whoever accepts picks", value=VARIABLE),
 ]
 
 GAME_OPTION_DESCRIPTIONS = {
@@ -84,7 +93,7 @@ GAME_OPTION_DESCRIPTIONS = {
     "custom_time": "Your own time control, like 30m+10s, 20m+5x30s or 20m+10m/25",
     "ranked": "Whether the game counts toward ratings",
     "color": "Your stone color",
-    "handicap": "Even game or automatic handicap",
+    "handicap": "Even game, automatic by rank, or a number of stones for Black",
 }
 
 
@@ -484,6 +493,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
 
     @app_commands.command(name="open", description="Offer a game that anyone on this server can accept")
     @app_commands.describe(name="Game name shown on OGS")
+    @app_commands.choices(handicap=OPEN_HANDICAP_CHOICES)  # replaces the shared list
     @game_options
     async def open(
         self,
@@ -538,19 +548,33 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         await self.boards.update(interaction.guild_id)
 
     @app_commands.command(name="accept", description="Accept an open challenge")
-    @app_commands.describe(number="The challenge's number, from its message or the game board")
-    async def accept(self, interaction: discord.Interaction, number: int) -> None:
+    @app_commands.describe(
+        number="The challenge's number, from its message or the game board",
+        handicap="Only if the offer lets you set it: even, automatic, or stones for Black",
+    )
+    @app_commands.choices(handicap=HANDICAP_CHOICES)
+    async def accept(
+        self,
+        interaction: discord.Interaction,
+        number: int,
+        handicap: Optional[app_commands.Choice[str]] = None,
+    ) -> None:
         if await self._refuse_in_board_channel(interaction):
             return
-        await self.accept_open(interaction, number)
+        await self.accept_open(interaction, number, _value(handicap))
 
     @app_commands.command(name="withdraw", description="Withdraw an open challenge you offered")
     @app_commands.describe(number="The challenge's number, from its message or the game board")
     async def withdraw(self, interaction: discord.Interaction, number: int) -> None:
         await self.withdraw_open(interaction, number)
 
-    async def accept_open(self, interaction: discord.Interaction, open_id: int) -> None:
-        """Take an open challenge: send it from the offerer to the acceptor, then accept it."""
+    async def accept_open(
+        self, interaction: discord.Interaction, open_id: int, handicap: Optional[str] = None
+    ) -> None:
+        """Take an open challenge: send it from the offerer to the acceptor, then accept it.
+
+        handicap is the acceptor's pick, for an offer with a variable handicap.
+        """
         user = interaction.user
         item = self.db.get_open(open_id)
         if item is None or item.guild_id != interaction.guild_id:
@@ -572,6 +596,25 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
                 "Link your OGS account first with `/ogs link`, then accept.", ephemeral=True
             )
             return
+        variable = item.prefs.handicap == VARIABLE
+        if variable and handicap is None:
+            await interaction.response.send_message(
+                f"You set the handicap for open challenge #{open_id}. Run "
+                f"`/ogs accept {open_id}` again and fill in `handicap`: even game, automatic, "
+                "or a number of stones for Black.",
+                ephemeral=True,
+            )
+            return
+        if handicap is not None and not variable:
+            await interaction.response.send_message(
+                f"The handicap for open challenge #{open_id} is already set "
+                f"({describe_handicap(item.prefs.handicap)}). To take it as it is, leave out "
+                "`handicap`.",
+                ephemeral=True,
+            )
+            return
+        # item keeps the original offer, in case it has to be put back.
+        prefs = item.prefs.with_overrides(handicap=handicap)
         offerer = self.db.get_account(item.challenger_id)
         # Take it before the first await, so nobody else can accept it meanwhile.
         if offerer is None or self.db.take_open(open_id) is None:
@@ -581,7 +624,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
             return
         await interaction.response.defer(thinking=True)
 
-        body = build_challenge(item.prefs, item.name or f"{offerer.ogs_username} vs {acceptor.ogs_username}")
+        body = build_challenge(prefs, item.name or f"{offerer.ogs_username} vs {acceptor.ogs_username}")
         try:
             token = await self.token_for(offerer)
             response = await self.ogs.challenge_player(token, acceptor.ogs_id, body)
@@ -616,13 +659,15 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
                     user.id,
                     interaction.channel_id,
                     item.guild_id,
-                    summary=summarize_prefs(item.prefs, f"<@{item.challenger_id}>"),
+                    summary=summarize_prefs(prefs, f"<@{item.challenger_id}>"),
                     state=UNDERWAY if accepted else PENDING,
-                    speed=time_params(item.prefs)["speed"],
+                    speed=time_params(prefs)["speed"],
                 )
             )
 
         text = f"{user.mention} took <@{item.challenger_id}>'s open challenge #{open_id}."
+        if variable:
+            text += f" They picked: {describe_handicap(prefs.handicap)}."
         if accepted:
             text += " The game has started on OGS" + (f": {game_url}" if game_url else ".")
             view = discord.ui.View()
