@@ -5,7 +5,7 @@ and the API research, so work can resume without redoing it.
 
 ## Status (as of 2026-12-16)
 
-- First version written. 161 unit tests pass (`.venv/bin/python -m unittest`).
+- First version written. Run the unit tests with `.venv/bin/python -m unittest`.
 - **Running at nigiri.cc and in the user's Go community server since
   2026-12-15** (see Hosting). `/ogs status`, `/ogs link` with its confirmation
   page, and `/ogs challenge` work for real; three people have linked. A
@@ -204,8 +204,9 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
 
 **Built 2026-12-24 and deployed.** The handicap options went live 2026-12-28.
 
-- `/ogs games`: an ephemeral embed of this server's games, Underway (with OGS
-  link) and Waiting for an answer. Reads the database only. Rendering in
+- `/ogs games`: an ephemeral embed of this server's open challenges, games
+  Underway (with OGS link) and challenges Waiting for an answer. Reads the
+  database only. Rendering in
   `ogsbot/games.py` (pure), shared with the board (`games_embed`).
 - Migration 2 adds `summary`, `state` (pending / underway), `checked_at` and
   `speed` to `challenges`. Migration 3 adds `guild_settings` (board channel and
@@ -263,11 +264,11 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   as their own messages.
 - Discord has no tables: lists in an embed, players as mentions (no pings).
 - Open challenges stay inside the bot: a member publishes one, it gets a number,
-  and `/ogs accept N` (maybe also a button) makes the bot send the direct
+  and `/ogs accept N` (no button) makes the bot send the direct
   challenge from the publisher and accept it with the acceptor's token
   (`POST /me/challenges/{id}/accept`, not tried yet).
 - One asyncio poller task, not threads. Interval per game by state and speed:
-  live about 1 min, correspondence 30-60 min. A global request budget and
+  see `games.check_interval`. A global request budget and
   back-off on 429. The OGS realtime socket is a later option. OGS rate limits
   still not looked up.
 
