@@ -163,7 +163,8 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   game then 404).
 - Decline: the same DELETE with the opponent's token. Accept:
   `POST /api/v1/me/challenges/{id}/accept` with body `{}`. Both from the web
-  client source (`Notifications.tsx`, `ChallengesList.tsx`); not tried here.
+  client source (`Notifications.tsx`, `ChallengesList.tsx`). Accept works (seen
+  2026-12-29); decline not tried here.
 - Pending challenges: `GET /api/v1/me/challenges` and `/me/challenges/{id}`
   (bearer token). `GET /api/v1/games/{id}` works before acceptance, without
   sign-in, with null players and `started`.
@@ -252,8 +253,10 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   with the Cancel / decline button. Max 3 per person per server; the poller
   withdraws them after a day (a week for correspondence). Not allowed in the
   board channel. Unlink deletes them.
-- Not tried on OGS yet: `POST /me/challenges/{id}/accept` (from the web client
-  source). Needs two OGS accounts, so try_challenge.py can't check it.
+- Tried for real 2026-12-29 with two accounts: a Variable offer accepted as an
+  even game started on OGS (handicap 0, AGA rules, automatic komi 7.5).
+  Variable with stones not tried yet. The same game was listed as Underway with
+  its link, and its result (a resignation) was posted automatically.
 
 **Decided:**
 - Admin setup by slash commands with `default_permissions(manage_guild=True)`,
@@ -266,20 +269,19 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
 - Open challenges stay inside the bot: a member publishes one, it gets a number,
   and `/ogs accept N` (no button) makes the bot send the direct
   challenge from the publisher and accept it with the acceptor's token
-  (`POST /me/challenges/{id}/accept`, not tried yet).
+  (`POST /me/challenges/{id}/accept`).
 - One asyncio poller task, not threads. Interval per game by state and speed:
   see `games.check_interval`. A global request budget and
   back-off on 429. The OGS realtime socket is a later option. OGS rate limits
   still not looked up.
 
-**Next steps, in order:** set up the board and results channels on the user's
-server if that isn't done, then try a plain open challenge with two real
-accounts, then a Variable one with stones (note the komi OGS sets).
+**Next steps, in order:** try a Variable open challenge with stones (note
+the komi OGS sets), and see how a scored (counted) result is posted.
 
 ## Ideas not yet built
 
-**Small open challenge numbers (planned 2026-12-24; on hold until accepting has
-been tested for real).** Today `open_id` is one AUTOINCREMENT counter for every
+**Small open challenge numbers (planned 2026-12-24; accepting was tested for
+real 2026-12-29, so no longer on hold).** Today `open_id` is one AUTOINCREMENT counter for every
 server, so numbers only grow. Plan the user liked: keep `open_id` internal
 (database key, old buttons, logs) and add a per-server `number` for people.
 A new offer takes the smallest free number; a closed offer (taken, withdrawn,
