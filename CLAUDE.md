@@ -175,7 +175,8 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   - Finished: `ended` set, `outcome` is text (seen: "Resignation"), and
     `gamedata.winner` is the winner's player ID.
   - `black_lost` and `white_lost` are both true until the game ends, so check
-    `ended` first. Draws, annulled games and scored results not seen yet.
+    `ended` first. A counted game was posted correctly as "won by 30.5 points"
+    (reported 2026-12-31). Draws and annulled games not seen yet.
 - The web client keeps challenges alive over its websocket
   (`challenge/keepalive`); a forum report says API-created challenges can
   linger until cancelled.
@@ -275,8 +276,8 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   back-off on 429. The OGS realtime socket is a later option. OGS rate limits
   still not looked up.
 
-**Next steps, in order:** try a Variable open challenge with stones (note
-the komi OGS sets), and see how a scored (counted) result is posted.
+**Next step:** try a Variable open challenge with stones (note the komi OGS
+sets).
 
 ## Ideas not yet built
 
