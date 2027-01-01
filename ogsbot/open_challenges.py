@@ -35,13 +35,13 @@ def open_text(item: OpenChallenge, ogs_username: Optional[str], note: Optional[s
     mention = f"<@{item.challenger_id}>"
     who = mention + (f" (**{ogs_username}**)" if ogs_username else "")
     text = (
-        f"**Open challenge #{item.open_id}:** {who} offers "
+        f"**Open challenge #{item.number}:** {who} offers "
         f"{summarize_prefs(item.prefs, mention)}."
     )
     if note:
         return f"{text} **{note}**"
     pick = " and pick the `handicap`" if item.prefs.handicap == VARIABLE else ""
-    return f"{text} Take it with `/ogs accept {item.open_id}`{pick}."
+    return f"{text} Take it with `/ogs accept {item.number}`{pick}."
 
 
 class OpenButton(
@@ -74,8 +74,11 @@ class OpenButton(
 
     async def callback(self, interaction: discord.Interaction) -> None:
         cog = interaction.client.get_cog("OGSCog")
+        item = await cog.find_open(interaction, open_id=self.open_id)
+        if item is None:
+            return
         if self.action == "accept":
-            await cog.accept_open(interaction, self.open_id)
+            await cog.accept_open(interaction, item)
         else:
-            await cog.withdraw_open(interaction, self.open_id)
+            await cog.withdraw_open(interaction, item)
 

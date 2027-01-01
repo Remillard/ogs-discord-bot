@@ -243,17 +243,22 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   Winner: `gamedata.winner` (seen), with top-level `winner` as a fallback.
 
 - Open challenges (`ogsbot/open_challenges.py`, migration 4 `open_challenges`):
-  `/ogs open [options]` posts a one-line offer with a number, the table's
-  AUTOINCREMENT ID, so numbers aren't reused; `/ogs withdraw N` takes it back.
+  `/ogs open [options]` posts a one-line offer with a number; `/ogs withdraw N` takes it back.
   No buttons (user's choice, 2026-12-24: the board has the details). The first
   offers had Accept / Withdraw buttons; `OpenButton` stays registered for them,
-  and closing an offer removes its buttons. `/ogs accept N` or the button: `take_open` removes it
+  and closing an offer removes its buttons. `/ogs accept N` or the button: `take_open` closes it
   before any await (one taker), then the bot sends a direct challenge from the
   offerer's account and accepts it with the acceptor's token. If sending fails
   the offer is put back; if accepting fails it stays a normal pending challenge
   with the Cancel / decline button. Max 3 per person per server; the poller
   withdraws them after a day (a week for correspondence). Not allowed in the
   board channel. Unlink deletes them.
+- Open challenge numbers (migration 5, 2026-12-31): `number` is per server and
+  the smallest free one; `open_id` stays internal (database key, old buttons,
+  logs). A closed offer (taken, withdrawn, expired) keeps its row, with
+  `closed_at` set, and holds its number for an hour (`OPEN_NUMBER_HOLD`, picked
+  by Claude), so a stale message can't accept a different game. The poller then
+  deletes it. Unlink deletes closed rows too, which frees their numbers at once.
 - Tried for real 2026-12-29 with two accounts: a Variable offer accepted as an
   even game started on OGS (handicap 0, AGA rules, automatic komi 7.5).
   Variable with stones not tried yet. The same game was listed as Underway with
@@ -280,17 +285,6 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
 sets).
 
 ## Ideas not yet built
-
-**Small open challenge numbers (planned 2026-12-24; accepting was tested for
-real 2026-12-29, so no longer on hold).** Today `open_id` is one AUTOINCREMENT counter for every
-server, so numbers only grow. Plan the user liked: keep `open_id` internal
-(database key, old buttons, logs) and add a per-server `number` for people.
-A new offer takes the smallest free number; a closed offer (taken, withdrawn,
-expired) holds its number for an hour, so a stale board or message can't
-accept a different game. Migration 5: `number` and `closed_at` on
-`open_challenges`, closed rows kept and purged by the poller after the hour,
-UNIQUE (guild_id, number), existing offers keep number = open_id. Unlink still
-deletes closed rows too. The hour was picked by Claude.
 
 `/ogs cancel` command; named
 custom times; challenging OGS players who aren't on the Discord server;

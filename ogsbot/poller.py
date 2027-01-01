@@ -132,7 +132,8 @@ class GamePoller:
             self.backoff = BACKOFF_FIRST
 
     async def expire_open(self, now: float) -> None:
-        """Withdraw open challenges nobody took in time."""
+        """Withdraw open challenges nobody took in time, and free the numbers of old ones."""
+        self.db.purge_closed_open(now)
         guilds: Set[int] = set()
         for item in self.db.list_open():
             if is_expired(item, now) and self.db.take_open(item.open_id):

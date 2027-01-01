@@ -1,9 +1,10 @@
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from ogsbot.commands import OGSCog
-from ogsbot.db import Database
+from ogsbot.db import OPEN_NUMBER_HOLD, Database
 from ogsbot.games import PENDING, UNDERWAY, render_games
 from ogsbot.ogs import OGSError, TokenSet
 from ogsbot.open_challenges import (
@@ -40,10 +41,40 @@ class OpenDatabaseTests(unittest.TestCase):
         self.db.put_back_open(item)
         self.assertEqual(self.db.get_open(open_id), item)
 
-    def test_numbers_are_not_reused(self):
-        first = self.db.create_open(GUILD, OFFERER, GamePrefs(), None)
-        self.db.take_open(first)
-        self.assertNotEqual(self.db.create_open(GUILD, OFFERER, GamePrefs(), None), first)
+    def offer(self, guild_id=GUILD):
+        return self.db.get_open(self.db.create_open(guild_id, OFFERER, GamePrefs(), None))
+
+    def test_smallest_free_number_on_each_server(self):
+        first, second, third = self.offer(), self.offer(), self.offer()
+        self.assertEqual([o.number for o in (first, second, third)], [1, 2, 3])
+        self.assertEqual(self.offer(200).number, 1)
+        self.assertEqual(self.db.get_open_by_number(200, 1).guild_id, 200)
+        self.db.take_open(second.open_id)
+        self.db.purge_closed_open(time.time() + OPEN_NUMBER_HOLD + 1)
+        reused = self.offer()
+        self.assertEqual(reused.number, 2)
+        self.assertNotEqual(reused.open_id, second.open_id)  # old buttons can't reach it
+
+    def test_closed_offer_holds_its_number(self):
+        first = self.offer()
+        self.db.take_open(first.open_id)
+        self.db.purge_closed_open(time.time() + OPEN_NUMBER_HOLD - 60)
+        self.assertEqual(self.offer().number, 2)
+        # Closed ones are invisible apart from that.
+        self.assertIsNone(self.db.get_open_by_number(GUILD, 1))
+        self.assertEqual([o.number for o in self.db.list_open(GUILD)], [2])
+        self.assertEqual(self.db.count_open(GUILD, OFFERER), 1)
+
+    def test_purge_keeps_open_offers(self):
+        item = self.offer()
+        self.db.purge_closed_open(time.time() + 100 * OPEN_NUMBER_HOLD)
+        self.assertEqual(self.db.get_open(item.open_id), item)
+
+    def test_put_back_after_unlinking_does_nothing(self):
+        item = self.db.take_open(self.offer().open_id)
+        self.db.delete_user(OFFERER)
+        self.db.put_back_open(item)
+        self.assertEqual(self.db.list_open(), [])
 
     def test_list_and_unlink(self):
         self.db.create_open(GUILD, OFFERER, GamePrefs(), None)
@@ -124,9 +155,9 @@ class OpenCommandTests(unittest.IsolatedAsyncioTestCase):
         self.cog.challenge_cooldown.release(user_id)
         return interaction
 
-    async def accept(self, open_id=1, user_id=ACCEPTOR, **options):
+    async def accept(self, number=1, user_id=ACCEPTOR, **options):
         interaction = self.interaction(user_id)
-        await self.cog.accept.callback(self.cog, interaction, open_id, **options)
+        await self.cog.accept.callback(self.cog, interaction, number, **options)
         return interaction
 
     def reply(self, interaction):
@@ -237,7 +268,7 @@ class OpenCommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_cant_accept_own_unknown_or_unlinked(self):
         await self.offer()
         self.assertIn("your own", self.reply(await self.accept(user_id=OFFERER)))
-        self.assertIn("no open challenge #42", self.reply(await self.accept(open_id=42)))
+        self.assertIn("no open challenge #42", self.reply(await self.accept(number=42)))
         self.assertIn("/ogs link", self.reply(await self.accept(user_id=STRANGER)))
         self.ogs.challenge_player.assert_not_awaited()
 
@@ -255,6 +286,22 @@ class OpenCommandTests(unittest.IsolatedAsyncioTestCase):
         await self.cog.withdraw.callback(self.cog, self.interaction(OFFERER), 1)
         self.assertIsNone(self.db.get_open(1))
         self.assertEqual(self.boards.close_open_message.await_args.args[1], "Withdrawn.")
+
+    async def test_commands_use_the_number_not_the_id(self):
+        self.db.create_open(200, OFFERER, GamePrefs(), None)  # open_id 1, on another server
+        self.assertIn("#1:", self.reply(await self.offer()))  # open_id 2
+        self.assertIn("open challenge #1.", (await self.accept()).followup.send.await_args.args[0])
+        self.assertIsNone(self.db.get_open(2))
+        self.assertIsNotNone(self.db.get_open(1))
+
+    async def test_old_button_on_a_closed_offer(self):
+        await self.offer()
+        self.db.take_open(1)
+        interaction = self.interaction(ACCEPTOR)
+        interaction.client.get_cog.side_effect = {"OGSCog": self.cog}.get
+        await OpenButton(1, "accept").callback(interaction)
+        self.assertIn("isn't here any more", self.reply(interaction))
+        self.ogs.challenge_player.assert_not_awaited()
 
     async def test_old_buttons_reach_the_cog(self):
         await self.offer()
@@ -280,6 +327,14 @@ class ExpiryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(db.get_open(new))
         boards.close_open_message.assert_awaited_once()
         boards.update.assert_awaited_once_with(GUILD)
+
+    async def test_poller_frees_old_numbers(self):
+        db = Database(":memory:")
+        self.addCleanup(db.close)
+        db.take_open(db.create_open(GUILD, OFFERER, GamePrefs(), None))
+        db.conn.execute("UPDATE open_challenges SET closed_at = 0")
+        await GamePoller(db, mock.Mock(), None, mock.Mock()).tick()
+        self.assertEqual(db.get_open(db.create_open(GUILD, OFFERER, GamePrefs(), None)).number, 1)
 
 
 if __name__ == "__main__":

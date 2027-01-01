@@ -8,6 +8,7 @@ import secrets
 import sqlite3
 import time
 from dataclasses import dataclass
+from itertools import count
 from typing import List, Optional, Set, Tuple
 
 from .ogs import TokenSet
@@ -48,6 +49,10 @@ CREATE TABLE IF NOT EXISTS challenges (
 # new and existing databases go through the same steps.
 OAUTH_STATE_MAX_AGE = 15 * 60
 
+# How long a closed open challenge keeps its number, in seconds, so that someone
+# reading an old message or board can't accept a different game by mistake.
+OPEN_NUMBER_HOLD = 3600
+
 
 @dataclass(frozen=True)
 class Account:
@@ -85,7 +90,8 @@ class GuildSettings:
 class OpenChallenge:
     """A game offered to anyone on a server, kept by the bot until someone accepts."""
 
-    open_id: int  # also the number people type in /ogs accept
+    open_id: int  # never reused, and never shown to people
+    number: int  # what people type in /ogs accept; per server, reused after a while
     guild_id: int
     challenger_id: int  # who offered it; the challenge is sent from their account
     channel_id: Optional[int]
@@ -166,8 +172,26 @@ def _add_open_challenges(conn: sqlite3.Connection, home_guild_id: Optional[int])
     )
 
 
+def _number_open_challenges(conn: sqlite3.Connection, home_guild_id: Optional[int]) -> None:
+    """Version 5: small, reusable numbers for open challenges, separate on each server.
+
+    Offers already posted keep the number they were posted with.
+    """
+    conn.execute("ALTER TABLE open_challenges ADD COLUMN number INTEGER NOT NULL DEFAULT 0")
+    # Set once taken, withdrawn or expired. The row then only holds its number.
+    conn.execute("ALTER TABLE open_challenges ADD COLUMN closed_at REAL")
+    conn.execute("UPDATE open_challenges SET number = open_id")
+    conn.execute("CREATE UNIQUE INDEX open_numbers ON open_challenges (guild_id, number)")
+
+
 # Each entry moves the database up one version (PRAGMA user_version). Only append.
-_MIGRATIONS = [_add_guilds, _track_games, _add_guild_settings, _add_open_challenges]
+_MIGRATIONS = [
+    _add_guilds,
+    _track_games,
+    _add_guild_settings,
+    _add_open_challenges,
+    _number_open_challenges,
+]
 
 
 class Database:
@@ -429,7 +453,8 @@ class Database:
         rows = self.conn.execute(
             "SELECT DISTINCT guild_id FROM challenges WHERE guild_id IS NOT NULL"
             " AND (challenger_id = ? OR opponent_id = ?)"
-            " UNION SELECT guild_id FROM open_challenges WHERE challenger_id = ?",
+            " UNION SELECT guild_id FROM open_challenges"
+            " WHERE challenger_id = ? AND closed_at IS NULL",
             (discord_id, discord_id, discord_id),
         ).fetchall()
         return {row["guild_id"] for row in rows}
@@ -439,11 +464,19 @@ class Database:
     def create_open(
         self, guild_id: int, challenger_id: int, prefs: GamePrefs, name: Optional[str]
     ) -> int:
+        """Store an offer under the server's smallest free number, and return its open_id."""
         with self.conn:
+            # Closed offers count as used until purge_closed_open() deletes them.
+            rows = self.conn.execute(
+                "SELECT number FROM open_challenges WHERE guild_id = ?", (guild_id,)
+            )
+            used = {row["number"] for row in rows}
+            number = next(n for n in count(1) if n not in used)
             cursor = self.conn.execute(
-                "INSERT INTO open_challenges (guild_id, challenger_id, prefs, name, created_at)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (guild_id, challenger_id, json.dumps(prefs.to_dict()), name, time.time()),
+                "INSERT INTO open_challenges"
+                " (guild_id, number, challenger_id, prefs, name, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (guild_id, number, challenger_id, json.dumps(prefs.to_dict()), name, time.time()),
             )
         return cursor.lastrowid
 
@@ -457,54 +490,66 @@ class Database:
     @staticmethod
     def _open_from_row(row: sqlite3.Row) -> OpenChallenge:
         fields = dict(row)
+        del fields["closed_at"]
         fields["prefs"] = GamePrefs.from_dict(json.loads(fields["prefs"]))
         return OpenChallenge(**fields)
 
     def get_open(self, open_id: int) -> Optional[OpenChallenge]:
         row = self.conn.execute(
-            "SELECT * FROM open_challenges WHERE open_id = ?", (open_id,)
+            "SELECT * FROM open_challenges WHERE open_id = ? AND closed_at IS NULL", (open_id,)
+        ).fetchone()
+        return self._open_from_row(row) if row else None
+
+    def get_open_by_number(self, guild_id: int, number: int) -> Optional[OpenChallenge]:
+        row = self.conn.execute(
+            "SELECT * FROM open_challenges"
+            " WHERE guild_id = ? AND number = ? AND closed_at IS NULL",
+            (guild_id, number),
         ).fetchone()
         return self._open_from_row(row) if row else None
 
     def list_open(self, guild_id: Optional[int] = None) -> List[OpenChallenge]:
         """Return one server's open challenges, or every server's, oldest first."""
         rows = self.conn.execute(
-            "SELECT * FROM open_challenges WHERE ? IS NULL OR guild_id = ? ORDER BY open_id",
+            "SELECT * FROM open_challenges"
+            " WHERE closed_at IS NULL AND (? IS NULL OR guild_id = ?) ORDER BY open_id",
             (guild_id, guild_id),
         ).fetchall()
         return [self._open_from_row(row) for row in rows]
 
     def count_open(self, guild_id: int, challenger_id: int) -> int:
         row = self.conn.execute(
-            "SELECT COUNT(*) FROM open_challenges WHERE guild_id = ? AND challenger_id = ?",
+            "SELECT COUNT(*) FROM open_challenges"
+            " WHERE guild_id = ? AND challenger_id = ? AND closed_at IS NULL",
             (guild_id, challenger_id),
         ).fetchone()
         return row[0]
 
     def take_open(self, open_id: int) -> Optional[OpenChallenge]:
-        """Remove an open challenge and return it, or None if it's already gone.
+        """Close an open challenge and return it, or None if it's already gone.
 
         Whoever gets it back has it to themselves; put_back_open() undoes this.
         """
         with self.conn:
             found = self.get_open(open_id)
-            self.conn.execute("DELETE FROM open_challenges WHERE open_id = ?", (open_id,))
+            self.conn.execute(
+                "UPDATE open_challenges SET closed_at = ? WHERE open_id = ? AND closed_at IS NULL",
+                (time.time(), open_id),
+            )
         return found
 
     def put_back_open(self, item: OpenChallenge) -> None:
+        """Reopen a taken offer. Does nothing if its owner unlinked in the meantime."""
         with self.conn:
             self.conn.execute(
-                "INSERT OR IGNORE INTO open_challenges VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    item.open_id,
-                    item.guild_id,
-                    item.challenger_id,
-                    item.channel_id,
-                    item.message_id,
-                    json.dumps(item.prefs.to_dict()),
-                    item.name,
-                    item.created_at,
-                ),
+                "UPDATE open_challenges SET closed_at = NULL WHERE open_id = ?", (item.open_id,)
+            )
+
+    def purge_closed_open(self, now: float) -> None:
+        """Delete offers closed a while ago, which frees their numbers."""
+        with self.conn:
+            self.conn.execute(
+                "DELETE FROM open_challenges WHERE closed_at < ?", (now - OPEN_NUMBER_HOLD,)
             )
 
     # Server settings

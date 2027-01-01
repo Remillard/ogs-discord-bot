@@ -16,7 +16,7 @@ from discord.ext import commands
 
 from .board import games_embed
 from .cooldown import Cooldown
-from .db import Account, Challenge
+from .db import Account, Challenge, OpenChallenge
 from .games import LISTED, PENDING, UNDERWAY
 from .open_challenges import MAX_OPEN_PER_PLAYER, open_text
 from .ogs import OGSError, parse_challenge_response
@@ -561,32 +561,50 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
     ) -> None:
         if await self._refuse_in_board_channel(interaction):
             return
-        await self.accept_open(interaction, number, _value(handicap))
+        item = await self.find_open(interaction, number=number)
+        if item is not None:
+            await self.accept_open(interaction, item, _value(handicap))
 
     @app_commands.command(name="withdraw", description="Withdraw an open challenge you offered")
     @app_commands.describe(number="The challenge's number, from its message or the game board")
     async def withdraw(self, interaction: discord.Interaction, number: int) -> None:
-        await self.withdraw_open(interaction, number)
+        item = await self.find_open(interaction, number=number)
+        if item is not None:
+            await self.withdraw_open(interaction, item)
+
+    async def find_open(
+        self,
+        interaction: discord.Interaction,
+        number: Optional[int] = None,
+        open_id: Optional[int] = None,
+    ) -> Optional[OpenChallenge]:
+        """Look up an offer by its number here, or by open_id for the buttons on older offers.
+
+        If it isn't open on this server, says so and returns None.
+        """
+        if open_id is not None:
+            item = self.db.get_open(open_id)
+        else:
+            item = self.db.get_open_by_number(interaction.guild_id, number)
+        if item is not None and item.guild_id == interaction.guild_id:
+            return item
+        which = "That open challenge isn't" if number is None else f"There's no open challenge #{number}"
+        await interaction.response.send_message(
+            f"{which} here any more. `/ogs games` lists the open ones.", ephemeral=True
+        )
+        return None
 
     async def accept_open(
-        self, interaction: discord.Interaction, open_id: int, handicap: Optional[str] = None
+        self, interaction: discord.Interaction, item: OpenChallenge, handicap: Optional[str] = None
     ) -> None:
         """Take an open challenge: send it from the offerer to the acceptor, then accept it.
 
         handicap is the acceptor's pick, for an offer with a variable handicap.
         """
         user = interaction.user
-        item = self.db.get_open(open_id)
-        if item is None or item.guild_id != interaction.guild_id:
-            await interaction.response.send_message(
-                f"There's no open challenge #{open_id} here any more. "
-                "`/ogs games` lists the open ones.",
-                ephemeral=True,
-            )
-            return
         if item.challenger_id == user.id:
             await interaction.response.send_message(
-                f"That's your own open challenge. Take it back with `/ogs withdraw {open_id}`.",
+                f"That's your own open challenge. Take it back with `/ogs withdraw {item.number}`.",
                 ephemeral=True,
             )
             return
@@ -599,15 +617,15 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         variable = item.prefs.handicap == VARIABLE
         if variable and handicap is None:
             await interaction.response.send_message(
-                f"You set the handicap for open challenge #{open_id}. Run "
-                f"`/ogs accept {open_id}` again and fill in `handicap`: even game, automatic, "
+                f"You set the handicap for open challenge #{item.number}. Run "
+                f"`/ogs accept {item.number}` again and fill in `handicap`: even game, automatic, "
                 "or a number of stones for Black.",
                 ephemeral=True,
             )
             return
         if handicap is not None and not variable:
             await interaction.response.send_message(
-                f"The handicap for open challenge #{open_id} is already set "
+                f"The handicap for open challenge #{item.number} is already set "
                 f"({describe_handicap(item.prefs.handicap)}). To take it as it is, leave out "
                 "`handicap`.",
                 ephemeral=True,
@@ -617,9 +635,9 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
         prefs = item.prefs.with_overrides(handicap=handicap)
         offerer = self.db.get_account(item.challenger_id)
         # Take it before the first await, so nobody else can accept it meanwhile.
-        if offerer is None or self.db.take_open(open_id) is None:
+        if offerer is None or self.db.take_open(item.open_id) is None:
             await interaction.response.send_message(
-                f"Open challenge #{open_id} was just taken.", ephemeral=True
+                f"Open challenge #{item.number} was just taken.", ephemeral=True
             )
             return
         await interaction.response.defer(thinking=True)
@@ -638,7 +656,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
             return
         except OGSError as exc:
             self.db.put_back_open(item)
-            log.warning("Sending open challenge %s failed: %s", open_id, exc)
+            log.warning("Sending open challenge %s failed: %s", item.open_id, exc)
             await interaction.followup.send(
                 f"OGS rejected the challenge ({exc.status}): {exc.message[:300]}", ephemeral=True
             )
@@ -665,7 +683,7 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
                 )
             )
 
-        text = f"{user.mention} took <@{item.challenger_id}>'s open challenge #{open_id}."
+        text = f"{user.mention} took <@{item.challenger_id}>'s open challenge #{item.number}."
         if variable:
             text += f" They picked: {describe_handicap(prefs.handicap)}."
         if accepted:
@@ -690,21 +708,15 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
             return False
         return True
 
-    async def withdraw_open(self, interaction: discord.Interaction, open_id: int) -> None:
+    async def withdraw_open(self, interaction: discord.Interaction, item: OpenChallenge) -> None:
         """Withdraw an open challenge: /ogs withdraw, or the button on older offers."""
-        item = self.db.get_open(open_id)
-        if item is None or item.guild_id != interaction.guild_id:
-            await interaction.response.send_message(
-                f"There's no open challenge #{open_id} here any more.", ephemeral=True
-            )
-            return
         if item.challenger_id != interaction.user.id:
             await interaction.response.send_message(
                 "Only whoever offered it can withdraw it.", ephemeral=True
             )
             return
-        self.db.take_open(open_id)
-        await interaction.response.send_message(f"Withdrew open challenge #{open_id}.", ephemeral=True)
+        self.db.take_open(item.open_id)
+        await interaction.response.send_message(f"Withdrew open challenge #{item.number}.", ephemeral=True)
         await self.boards.close_open_message(item, "Withdrawn.")
         await self.boards.update(item.guild_id)
 

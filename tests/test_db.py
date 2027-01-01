@@ -63,6 +63,7 @@ class DatabaseTests(unittest.TestCase):
         self.db.record_challenge(Challenge(11, 21, 2, 1, 3, 100))
         self.db.record_challenge(Challenge(12, 22, 2, 3, 3, 100))
         self.db.create_open(100, 1, GamePrefs(), None)
+        self.db.take_open(self.db.create_open(100, 1, GamePrefs(), None))  # closed, holds its number
         self.db.create_open(100, 2, GamePrefs(), None)
         self.db.delete_user(1)
 
@@ -105,6 +106,17 @@ class MigrationTests(unittest.TestCase):
         self.assertIsNone(db.get_availability(1, 200))
         self.assertEqual(db.get_challenge(10), Challenge(10, 20, 1, 2, 3, 100))
         self.assertEqual(db.consume_oauth_state("s"), (5, 100))
+
+    def test_open_challenges_keep_their_numbers(self):
+        with mock.patch.object(db_module, "_MIGRATIONS", db_module._MIGRATIONS[:4]):
+            old = self.open(100)
+            old.conn.execute(
+                "INSERT INTO open_challenges VALUES (12, 100, 1, 3, 900, '{}', NULL, 0)"
+            )
+            old.conn.commit()
+        db = self.open(100)
+        self.assertEqual(db.get_open_by_number(100, 12).open_id, 12)
+        self.assertEqual(db.get_open(db.create_open(100, 1, GamePrefs(), None)).number, 1)
 
     def test_runs_only_once(self):
         db = self.open(100)
