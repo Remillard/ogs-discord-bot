@@ -81,6 +81,7 @@ class BoardTests(unittest.IsolatedAsyncioTestCase):
             db=self.db,
             ogs=mock.Mock(game_url=lambda g: f"https://ogs/game/{g}"),
             get_channel=channels.get,
+            fetch_channel=mock.AsyncMock(side_effect=http_error(discord.NotFound, 404)),
         )
         self.boards = Boards(self.bot)
 
@@ -159,7 +160,86 @@ class ResultPostTests(unittest.IsolatedAsyncioTestCase):
             await self.boards.post_result(GUILD, "result")
 
 
+def archived_thread(reopened):
+    """An archived thread that turns into `reopened` once it's unarchived."""
+    thread = mock.Mock(spec=discord.Thread, archived=True)
+    thread.edit = mock.AsyncMock(return_value=reopened)
+    return thread
+
+
+class ThreadTests(unittest.IsolatedAsyncioTestCase):
+    """Archived threads aren't cached, so they're fetched and reopened."""
+
+    THREAD = 9
+
+    def setUp(self):
+        BoardTests.setUp(self)
+        self.opened = FakeChannel(self.THREAD)
+        self.thread = archived_thread(self.opened)
+        self.bot.fetch_channel = mock.AsyncMock(return_value=self.thread)
+
+    async def test_result_reopens_an_archived_thread(self):
+        self.db.set_results_channel(GUILD, self.THREAD)
+        await self.boards.post_result(GUILD, "result")
+        self.thread.edit.assert_awaited_once_with(archived=False)
+        self.assertEqual(self.opened.sent[0][0], "result")
+
+    async def test_board_in_an_archived_thread_is_edited(self):
+        self.db.set_board(GUILD, self.THREAD, 55)
+        await self.boards.update(GUILD)
+        self.thread.edit.assert_awaited_once_with(archived=False)
+        self.assertEqual(self.opened.edit.await_args.args[0], 55)
+        self.opened.send.assert_not_awaited()
+
+    async def test_locked_thread_is_logged_and_kept(self):
+        self.db.set_results_channel(GUILD, self.THREAD)
+        self.thread.edit.side_effect = http_error(discord.Forbidden, 403)
+        with self.assertLogs("ogsbot.board", "WARNING"):
+            await self.boards.post_result(GUILD, "result")
+        self.assertEqual(self.db.get_guild_settings(GUILD).results_channel_id, self.THREAD)
+
+    async def test_missing_thread_is_forgotten(self):
+        self.db.set_results_channel(GUILD, self.THREAD)
+        self.bot.fetch_channel.side_effect = http_error(discord.NotFound, 404)
+        with self.assertLogs("ogsbot.board", "WARNING"):
+            await self.boards.post_result(GUILD, "result")
+        self.assertIsNone(self.db.get_guild_settings(GUILD).results_channel_id)
+
+    async def test_deleted_thread_is_forgotten(self):
+        self.db.set_results_channel(GUILD, self.THREAD)
+        await AdminCog(self.bot).on_raw_thread_delete(mock.Mock(thread_id=self.THREAD))
+        self.assertIsNone(self.db.get_guild_settings(GUILD).results_channel_id)
+
+
 class PermissionTests(unittest.TestCase):
+    def thread(self, locked=False, **perms):
+        thread = mock.Mock(spec=discord.Thread, locked=locked, guild=mock.Mock())
+        thread.permissions_for.return_value = discord.Permissions(**perms)
+        return thread
+
+    def test_thread_permissions(self):
+        perms = dict(view_channel=True, embed_links=True)
+        self.assertEqual(
+            missing_permissions(self.thread(send_messages=True, **perms), None),
+            ["Send Messages in Threads"],
+        )
+        perms["send_messages_in_threads"] = True
+        self.assertEqual(missing_permissions(self.thread(**perms), None), [])
+        self.assertEqual(missing_permissions(self.thread(locked=True, **perms), None), ["Manage Threads"])
+
+    def test_everyone_can_post_in_a_thread_unless_locked(self):
+        self.assertTrue(everyone_can_post(self.thread(send_messages_in_threads=True)))
+        self.assertFalse(everyone_can_post(self.thread(locked=True, send_messages_in_threads=True)))
+        self.assertFalse(everyone_can_post(self.thread(send_messages=True)))
+
+    def test_channels_and_threads_can_be_picked(self):
+        group = AdminCog(SimpleNamespace()).app_command
+        for name in ("board", "results"):
+            types = group.get_command(name).get_parameter("channel").channel_types
+            self.assertIn(discord.ChannelType.text, types)
+            self.assertIn(discord.ChannelType.public_thread, types)
+            self.assertNotIn(discord.ChannelType.forum, types)
+
     def test_missing_permissions(self):
         perms = discord.Permissions(view_channel=True, send_messages=True)
         channel = mock.Mock(permissions_for=lambda who: perms)

@@ -50,6 +50,29 @@ class Boards:
         db = self.bot.db
         return games_embed(db.list_games(guild_id, LISTED), self.bot.ogs.game_url, db.list_open(guild_id))
 
+    async def _channel(self, channel_id: Optional[int]):
+        """Find a channel or thread to post in, reopening an archived thread.
+
+        Discord archives quiet threads. discord.py then drops them from its cache, and
+        messages in them can't be edited. Returns None if it can't be used.
+        """
+        if not channel_id:
+            return None
+        channel = self.bot.get_channel(channel_id)
+        try:
+            if channel is None:
+                channel = await self.bot.fetch_channel(channel_id)
+            if isinstance(channel, discord.Thread) and channel.archived:
+                channel = await channel.edit(archived=False)
+        except discord.NotFound:
+            log.warning("Channel %s no longer exists, so it won't be used any more", channel_id)
+            self.bot.db.forget_channel(channel_id)
+            return None
+        except discord.HTTPException as exc:
+            log.warning("Channel %s can't be used: %s", channel_id, exc)
+            return None
+        return channel
+
     async def post(self, guild_id: int, channel: discord.abc.Messageable) -> None:
         """Post a new board in a channel, replacing the server's old one.
 
@@ -90,9 +113,8 @@ class Boards:
         embed = self._embed(guild_id)
         if self._shown.get(guild_id) == embed.description:
             return
-        channel = self.bot.get_channel(settings.board_channel_id)
+        channel = await self._channel(settings.board_channel_id)
         if channel is None:
-            log.warning("Board channel on server %s can't be seen", guild_id)
             return
         try:
             if not await self._edit(channel, settings.board_message_id, embed):
@@ -121,7 +143,7 @@ class Boards:
         if guild_id is None:
             return
         channel_id = self.bot.db.get_guild_settings(guild_id).results_channel_id
-        channel = self.bot.get_channel(channel_id) if channel_id else None
+        channel = await self._channel(channel_id)
         if channel is None:
             return
         try:
@@ -144,7 +166,7 @@ class Boards:
             log.warning("Closing open challenge %s's message failed: %s", item.open_id, exc)
 
     async def _delete(self, channel_id: Optional[int], message_id: int) -> None:
-        channel = self.bot.get_channel(channel_id) if channel_id else None
+        channel = await self._channel(channel_id)
         if channel is None:
             return
         try:

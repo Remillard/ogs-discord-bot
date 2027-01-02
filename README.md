@@ -37,8 +37,8 @@ Server admins (Manage Server) also get:
 
 | Command | What it does |
 |---|---|
-| `/ogs-admin board #channel` | Post the game board there and keep it up to date |
-| `/ogs-admin results #channel` | Post game results there |
+| `/ogs-admin board #channel` | Post the game board in a channel or thread and keep it up to date |
+| `/ogs-admin results #channel` | Post game results in a channel or thread, such as a forum post |
 | `/ogs-admin off board\|results` | Turn either off |
 | `/ogs-admin settings` | Show the channels in use |
 

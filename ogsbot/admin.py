@@ -8,7 +8,7 @@ them in Server Settings > Integrations.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, List, Union
 
 import discord
 from discord import app_commands
@@ -19,25 +19,38 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+# Where the bot can post. A post in a forum channel is a thread; the forum channel
+# itself can't take messages.
+PostChannel = Union[discord.TextChannel, discord.Thread]
+
 FEATURE_CHOICES = [
     app_commands.Choice(name="Game board", value="board"),
     app_commands.Choice(name="Game results", value="results"),
 ]
 
 
-def missing_permissions(channel: discord.abc.GuildChannel, me: discord.Member) -> List[str]:
-    """Name the permissions the bot lacks to post and edit embeds in a channel."""
+def missing_permissions(channel: PostChannel, me: discord.Member) -> List[str]:
+    """Name the permissions the bot lacks to post and edit embeds in a channel or thread."""
     perms = channel.permissions_for(me)
     needed = {
         "View Channel": perms.view_channel,
-        "Send Messages": perms.send_messages,
         "Embed Links": perms.embed_links,
     }
+    if isinstance(channel, discord.Thread):
+        # Threads take their permissions from the parent channel.
+        needed["Send Messages in Threads"] = perms.send_messages_in_threads
+        if channel.locked:
+            needed["Manage Threads"] = perms.manage_threads
+    else:
+        needed["Send Messages"] = perms.send_messages
     return [name for name, granted in needed.items() if not granted]
 
 
-def everyone_can_post(channel: discord.abc.GuildChannel) -> bool:
-    return channel.permissions_for(channel.guild.default_role).send_messages
+def everyone_can_post(channel: PostChannel) -> bool:
+    perms = channel.permissions_for(channel.guild.default_role)
+    if isinstance(channel, discord.Thread):
+        return perms.send_messages_in_threads and not channel.locked
+    return perms.send_messages
 
 
 @app_commands.guild_only()
@@ -54,7 +67,7 @@ class AdminCog(
         return self.bot.db
 
     async def _check_channel(
-        self, interaction: discord.Interaction, channel: discord.TextChannel
+        self, interaction: discord.Interaction, channel: PostChannel
     ) -> bool:
         """Reply and return False if the bot can't post in the channel."""
         missing = missing_permissions(channel, interaction.guild.me)
@@ -62,14 +75,14 @@ class AdminCog(
             return True
         await interaction.response.send_message(
             f"The bot needs {', '.join(missing)} in {channel.mention}. Change that in the "
-            "channel's permissions, then try again.",
+            "channel's permissions (for a thread, the channel it's in), then try again.",
             ephemeral=True,
         )
         return False
 
-    @app_commands.command(name="board", description="Post the game board in a channel, and keep it up to date")
-    @app_commands.describe(channel="Where to post it. Best a channel where only the bot can post.")
-    async def board(self, interaction: discord.Interaction, channel: discord.TextChannel) -> None:
+    @app_commands.command(name="board", description="Post the game board in a channel or thread, and keep it up to date")
+    @app_commands.describe(channel="A channel or thread, best one where only the bot can post")
+    async def board(self, interaction: discord.Interaction, channel: PostChannel) -> None:
         if not await self._check_channel(interaction, channel):
             return
         await interaction.response.defer(ephemeral=True)
@@ -87,16 +100,19 @@ class AdminCog(
             "challenges waiting for an answer, and updates as they change."
         )
         if everyone_can_post(channel):
+            if isinstance(channel, discord.Thread):
+                fix = "give the bot Manage Threads, then lock the thread"
+            else:
+                fix = "deny Send Messages to @everyone in that channel"
             text += (
                 "\n\n**Members can post there**, so the board will scroll out of sight. To "
-                "keep it in view, deny Send Messages to @everyone in that channel. The bot "
-                "won't post challenges there either way."
+                f"keep it in view, {fix}. The bot won't post challenges there either way."
             )
         await interaction.followup.send(text, ephemeral=True)
 
-    @app_commands.command(name="results", description="Post game results in a channel")
-    @app_commands.describe(channel="Where to post them")
-    async def results(self, interaction: discord.Interaction, channel: discord.TextChannel) -> None:
+    @app_commands.command(name="results", description="Post game results in a channel or thread")
+    @app_commands.describe(channel="A channel or thread, such as a post in a forum channel")
+    async def results(self, interaction: discord.Interaction, channel: PostChannel) -> None:
         if not await self._check_channel(interaction, channel):
             return
         self.db.set_results_channel(interaction.guild_id, channel.id)
@@ -137,3 +153,8 @@ class AdminCog(
     @commands.Cog.listener()
     async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel) -> None:
         self.db.forget_channel(channel.id)
+
+    @commands.Cog.listener()
+    async def on_raw_thread_delete(self, payload: discord.RawThreadDeleteEvent) -> None:
+        # The raw event also covers archived threads, which discord.py doesn't cache.
+        self.db.forget_channel(payload.thread_id)
