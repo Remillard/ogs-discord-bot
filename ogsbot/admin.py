@@ -14,6 +14,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from .help_text import ADMIN_STEPS, help_embed, list_commands
+
 if TYPE_CHECKING:
     from .bot import OGSBot
 
@@ -93,6 +95,43 @@ class AdminCog(
         )
         return None
 
+    async def _describe_place(self, guild: discord.Guild, channel_id: Optional[int]) -> str:
+        """Name a place the bot posts in, and say what stops it posting there."""
+        if not channel_id:
+            return "off"
+        where = f"<#{channel_id}>"
+        channel = guild.get_channel_or_thread(channel_id)
+        try:
+            if channel is None:  # archived threads aren't cached
+                channel = await self.bot.fetch_channel(channel_id)
+            missing = missing_permissions(channel, guild.me)
+        except discord.DiscordException:
+            return f"{where} (⚠️ the bot can't see it)"
+        if missing:
+            return f"{where} (⚠️ the bot needs {', '.join(missing)})"
+        return where
+
+    async def _describe_settings(self, guild: discord.Guild) -> str:
+        settings = self.db.get_guild_settings(guild.id)
+        return (
+            f"Game board: {await self._describe_place(guild, settings.board_channel_id)}\n"
+            f"Game results: {await self._describe_place(guild, settings.results_channel_id)}"
+        )
+
+    @app_commands.command(name="help", description="Show how to set up the bot, and check its settings")
+    async def help(self, interaction: discord.Interaction) -> None:
+        # Looking up an archived thread may take longer than Discord's 3 seconds.
+        await interaction.response.defer(ephemeral=True)
+        embed = help_embed(
+            "Setting up the OGS bot",
+            ADMIN_STEPS,
+            list_commands("ogs-admin", self.walk_app_commands()),
+        )
+        embed.insert_field_at(
+            0, name="Current settings", value=await self._describe_settings(interaction.guild), inline=False
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
     @app_commands.command(name="board", description="Post the game board in a channel or thread, and keep it up to date")
     @app_commands.describe(channel="Where to post it; leave out to use the channel or thread you're in")
     async def board(
@@ -152,18 +191,10 @@ class AdminCog(
             text = "Results won't be posted any more."
         await interaction.response.send_message(text, ephemeral=True)
 
-    @app_commands.command(name="settings", description="Show where the bot posts on this server")
+    @app_commands.command(name="settings", description="Show where the bot posts on this server, and any missing permissions")
     async def settings(self, interaction: discord.Interaction) -> None:
-        settings = self.db.get_guild_settings(interaction.guild_id)
-
-        def where(channel_id):
-            return f"<#{channel_id}>" if channel_id else "off"
-
-        await interaction.response.send_message(
-            f"Game board: {where(settings.board_channel_id)}\n"
-            f"Game results: {where(settings.results_channel_id)}",
-            ephemeral=True,
-        )
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send(await self._describe_settings(interaction.guild), ephemeral=True)
 
     @commands.Cog.listener()
     async def on_guild_remove(self, guild: discord.Guild) -> None:

@@ -21,6 +21,7 @@ bot only sets them up.
 
 | Command | What it does |
 |---|---|
+| `/ogs help` | Show how to get started, and every command |
 | `/ogs link` | Sign in to OGS and link your account (private reply) |
 | `/ogs unlink` | Unlink, and delete everything saved about you |
 | `/ogs status` | Show your linked account, default game and availability |
@@ -37,10 +38,11 @@ Server admins (Manage Server) also get:
 
 | Command | What it does |
 |---|---|
+| `/ogs-admin help` | Show setup steps, current settings and missing permissions |
 | `/ogs-admin board [#channel]` | Post the game board in a channel or thread and keep it up to date |
 | `/ogs-admin results [#channel]` | Post game results in a channel or thread, such as a forum post |
 | `/ogs-admin off board\|results` | Turn either off |
-| `/ogs-admin settings` | Show the channels in use |
+| `/ogs-admin settings` | Show the channels in use and any missing permissions |
 
 Without a channel, `board` and `results` use the channel or thread they're run
 in. For a thread or forum post, run them there, since Discord's channel list may

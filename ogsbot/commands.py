@@ -18,6 +18,7 @@ from .board import games_embed
 from .cooldown import Cooldown
 from .db import Account, Challenge, OpenChallenge
 from .games import LISTED, PENDING, UNDERWAY
+from .help_text import PLAYER_STEPS, help_embed, list_commands
 from .open_challenges import MAX_OPEN_PER_PLAYER, open_text
 from .ogs import OGSError, parse_challenge_response
 from .settings import (
@@ -201,6 +202,13 @@ class OGSCog(commands.GroupCog, group_name="ogs", group_description="Play Go on 
                 raise
             self.db.update_tokens(current.discord_id, tokens)
             return tokens.access_token
+
+    @app_commands.command(name="help", description="Show how to get started, and every command")
+    async def help(self, interaction: discord.Interaction) -> None:
+        embed = help_embed(
+            "Playing Go on OGS", PLAYER_STEPS, list_commands("ogs", self.walk_app_commands())
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="link", description="Link your OGS account so the bot can send challenges for you")
     async def link(self, interaction: discord.Interaction) -> None:

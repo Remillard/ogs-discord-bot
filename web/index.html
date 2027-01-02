@@ -69,6 +69,7 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
 <h2 id="commands">Commands</h2>
 <div class="scroll"><table>
   <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>/ogs help</code></td><td>Shows how to get started, and every command.</td></tr>
   <tr><td><code>/ogs link</code></td><td>Connects your OGS account.</td></tr>
   <tr><td><code>/ogs unlink</code></td><td>Disconnects it and deletes everything the bot has saved about you.</td></tr>
   <tr><td><code>/ogs status</code></td><td>Shows your linked account, default game, and whether you can be challenged.</td></tr>
@@ -159,10 +160,11 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
 <p>These commands need Manage Server, and only show up for people who have it. You can change who sees them in Server Settings, under Integrations.</p>
 <div class="scroll"><table>
   <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>/ogs-admin help</code></td><td>Shows how to set up the bot, its current settings and any missing permissions.</td></tr>
   <tr><td><code>/ogs-admin board</code></td><td>Posts the game board in a <code>channel</code> or thread and keeps it up to date. Running it again with another one moves the board.</td></tr>
   <tr><td><code>/ogs-admin results</code></td><td>Posts the result of each finished game in a <code>channel</code> or thread.</td></tr>
   <tr><td><code>/ogs-admin off</code></td><td>Turns off the board or result posts, picked in <code>feature</code>.</td></tr>
-  <tr><td><code>/ogs-admin settings</code></td><td>Shows which channels the bot posts in.</td></tr>
+  <tr><td><code>/ogs-admin settings</code></td><td>Shows which channels the bot posts in, and any permissions it's missing there.</td></tr>
 </table></div>
 <ul>
   <li>The board is one message that the bot edits whenever its games change. To keep it in view, put it in a channel where only the bot can post: deny Send Messages to @everyone there. For a thread, give the bot Manage Threads and lock the thread.</li>

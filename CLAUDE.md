@@ -214,7 +214,10 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   `speed` to `challenges`. Migration 3 adds `guild_settings` (board channel and
   message, results channel); cleared on `on_guild_remove`, and a deleted channel
   is forgotten.
-- `/ogs-admin board|results|off|settings` (`ogsbot/admin.py`), a separate
+- `/ogs help` and `/ogs-admin help` (2027-01-02, `ogsbot/help_text.py`): private
+  replies, with command lists built from the commands. The admin one and
+  `/ogs-admin settings` also report permissions missing where the bot posts.
+- `/ogs-admin help|board|results|off|settings` (`ogsbot/admin.py`), a separate
   top-level group: Discord hides commands by permission only at the top level.
   `guild_only` and `default_permissions(manage_guild=True)` on the `GroupCog`.
 - `Boards` (`ogsbot/board.py`) edits the board from the database only: after a
