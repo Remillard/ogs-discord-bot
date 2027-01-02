@@ -222,7 +222,9 @@ couldn't be read. Payloads come from the OGS web client source on GitHub
   Skips unchanged boards, reposts a deleted one, one lock per server.
   Both can be a text channel or a thread, including a forum post (2027-01-02,
   not tried on Discord yet). `Boards._channel` fetches and reopens archived
-  threads, which discord.py doesn't cache and whose messages can't be edited. Also
+  threads, which discord.py doesn't cache and whose messages can't be edited.
+  `channel` is optional and defaults to where the command is run, because
+  Discord's picker didn't offer a forum thread (seen 2027-01-02). Also
   posts results, with no pings. `/ogs challenge` is refused in the board
   channel; setting the board warns if @everyone can post there.
 - `GamePoller` (`ogsbot/poller.py`): one asyncio task, every `TICK` (5 s),

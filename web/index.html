@@ -167,7 +167,7 @@ footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; color: var(-
 <ul>
   <li>The board is one message that the bot edits whenever its games change. To keep it in view, put it in a channel where only the bot can post: deny Send Messages to @everyone there. For a thread, give the bot Manage Threads and lock the thread.</li>
   <li>The bot needs View Channel, Send Messages and Embed Links in both channels. For a thread, it needs Send Messages in Threads instead of Send Messages, set on the channel the thread is in.</li>
-  <li>In a forum channel, pick the post itself, not the forum. If the post isn't offered, it may be archived: write something in it, then try again.</li>
+  <li>Leave out <code>channel</code> to use the channel or thread you're in. For a thread or a post in a forum channel, run the command inside it, since Discord's channel list may not offer it.</li>
   <li>Challenges can't be sent or accepted from the board channel, so they don't push the board up.</li>
   <li>If someone deletes the board message, the bot posts a new one at its next update.</li>
   <li>Results name both players and the winner, without notifying them.</li>

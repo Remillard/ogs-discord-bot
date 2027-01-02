@@ -8,7 +8,7 @@ them in Server Settings > Integrations.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, List, Union
+from typing import TYPE_CHECKING, List, Optional, Union
 
 import discord
 from discord import app_commands
@@ -67,23 +67,39 @@ class AdminCog(
         return self.bot.db
 
     async def _check_channel(
-        self, interaction: discord.Interaction, channel: PostChannel
-    ) -> bool:
-        """Reply and return False if the bot can't post in the channel."""
+        self, interaction: discord.Interaction, channel: Optional[PostChannel]
+    ) -> Optional[PostChannel]:
+        """Return the channel to use, by default the one the command was run in.
+
+        Discord's channel list may leave out threads, so running the command inside
+        one is the dependable way to pick it. Replies and returns None if the bot
+        can't post there.
+        """
+        channel = channel or interaction.channel
+        if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+            await interaction.response.send_message(
+                "The bot can only post in a text channel or a thread. Run this in one, or "
+                "pick one in `channel`.",
+                ephemeral=True,
+            )
+            return None
         missing = missing_permissions(channel, interaction.guild.me)
         if not missing:
-            return True
+            return channel
         await interaction.response.send_message(
             f"The bot needs {', '.join(missing)} in {channel.mention}. Change that in the "
             "channel's permissions (for a thread, the channel it's in), then try again.",
             ephemeral=True,
         )
-        return False
+        return None
 
     @app_commands.command(name="board", description="Post the game board in a channel or thread, and keep it up to date")
-    @app_commands.describe(channel="A channel or thread, best one where only the bot can post")
-    async def board(self, interaction: discord.Interaction, channel: PostChannel) -> None:
-        if not await self._check_channel(interaction, channel):
+    @app_commands.describe(channel="Where to post it; leave out to use the channel or thread you're in")
+    async def board(
+        self, interaction: discord.Interaction, channel: Optional[PostChannel] = None
+    ) -> None:
+        channel = await self._check_channel(interaction, channel)
+        if channel is None:
             return
         await interaction.response.defer(ephemeral=True)
         try:
@@ -111,9 +127,12 @@ class AdminCog(
         await interaction.followup.send(text, ephemeral=True)
 
     @app_commands.command(name="results", description="Post game results in a channel or thread")
-    @app_commands.describe(channel="A channel or thread, such as a post in a forum channel")
-    async def results(self, interaction: discord.Interaction, channel: PostChannel) -> None:
-        if not await self._check_channel(interaction, channel):
+    @app_commands.describe(channel="Where to post them; leave out to use the channel or thread you're in")
+    async def results(
+        self, interaction: discord.Interaction, channel: Optional[PostChannel] = None
+    ) -> None:
+        channel = await self._check_channel(interaction, channel)
+        if channel is None:
             return
         self.db.set_results_channel(interaction.guild_id, channel.id)
         await interaction.response.send_message(

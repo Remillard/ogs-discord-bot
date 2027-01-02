@@ -37,10 +37,14 @@ Server admins (Manage Server) also get:
 
 | Command | What it does |
 |---|---|
-| `/ogs-admin board #channel` | Post the game board in a channel or thread and keep it up to date |
-| `/ogs-admin results #channel` | Post game results in a channel or thread, such as a forum post |
+| `/ogs-admin board [#channel]` | Post the game board in a channel or thread and keep it up to date |
+| `/ogs-admin results [#channel]` | Post game results in a channel or thread, such as a forum post |
 | `/ogs-admin off board\|results` | Turn either off |
 | `/ogs-admin settings` | Show the channels in use |
+
+Without a channel, `board` and `results` use the channel or thread they're run
+in. For a thread or forum post, run them there, since Discord's channel list may
+not offer it.
 
 `handicap` is an even game, automatic by rank, or 1 to 9 stones, which go to
 Black. Stones can't be combined with a random color. `/ogs open` also has

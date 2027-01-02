@@ -256,6 +256,45 @@ class PermissionTests(unittest.TestCase):
         self.assertTrue(group.guild_only)
 
 
+class ChooseChannelTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.db = Database(":memory:")
+        self.addCleanup(self.db.close)
+        self.boards = mock.Mock(post=mock.AsyncMock())
+        self.cog = AdminCog(SimpleNamespace(db=self.db, boards=self.boards))
+
+    def channel(self, spec, channel_id):
+        channel = mock.Mock(spec=spec, id=channel_id, mention=f"<#{channel_id}>", locked=False)
+        channel.guild = mock.Mock()
+        channel.permissions_for.return_value = discord.Permissions.all()
+        return channel
+
+    def interaction(self, channel):
+        interaction = mock.Mock(guild_id=GUILD, channel=channel)
+        interaction.response.send_message = mock.AsyncMock()
+        interaction.response.defer = mock.AsyncMock()
+        interaction.followup.send = mock.AsyncMock()
+        return interaction
+
+    async def test_default_is_the_thread_the_command_is_run_in(self):
+        thread = self.channel(discord.Thread, 9)
+        await self.cog.results.callback(self.cog, self.interaction(thread))
+        self.assertEqual(self.db.get_guild_settings(GUILD).results_channel_id, 9)
+        await self.cog.board.callback(self.cog, self.interaction(thread))
+        self.boards.post.assert_awaited_once_with(GUILD, thread)
+
+    async def test_a_picked_channel_wins(self):
+        here, picked = self.channel(discord.Thread, 9), self.channel(discord.TextChannel, CHANNEL)
+        await self.cog.results.callback(self.cog, self.interaction(here), picked)
+        self.assertEqual(self.db.get_guild_settings(GUILD).results_channel_id, CHANNEL)
+
+    async def test_other_kinds_of_channel_are_refused(self):
+        interaction = self.interaction(self.channel(discord.VoiceChannel, 9))
+        await self.cog.results.callback(self.cog, interaction)
+        self.assertIn("text channel or a thread", interaction.response.send_message.await_args.args[0])
+        self.assertIsNone(self.db.get_guild_settings(GUILD).results_channel_id)
+
+
 class ActionsUpdateTheBoardTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.db = Database(":memory:")
